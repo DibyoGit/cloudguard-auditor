@@ -84,6 +84,97 @@ def _env_pairs(args: str) -> list[str]:
     return [args.split(None, 1)[0]] if args else []
 
 
+# --- base image awareness ----------------------------------------------------------
+_RHEL = re.compile(r"(ubi\d*|rhel|centos|rocky|almalinux|fedora|amazonlinux|oraclelinux|redhat)")
+_DEBIAN = re.compile(r"(debian|ubuntu|slim|bookworm|bullseye|buster|trixie|jammy|noble|focal)")
+# Images that already switch to an unprivileged user in their own Dockerfile.
+_NONROOT_BY_DEFAULT = [
+    re.compile(r"distroless/.+[:-]nonroot"),
+    re.compile(r"^cgr\.dev/chainguard/"),
+    re.compile(r"(^|/)nginx-unprivileged(:|$)"),
+    re.compile(r"^(docker\.io/)?bitnami/"),
+]
+
+
+def final_base_image(instructions: list[Instruction]) -> str:
+    """Base image of the last build stage, following `FROM <stage>` references."""
+    aliases: dict[str, str] = {}
+    image = ""
+    for ins in instructions:
+        if ins.keyword != "FROM":
+            continue
+        tokens = [t for t in ins.args.split() if not t.startswith("--")]
+        if not tokens:
+            continue
+        ref = tokens[0]
+        image = aliases.get(ref.lower(), ref)
+        if len(tokens) >= 3 and tokens[1].lower() == "as":
+            aliases[tokens[2].lower()] = image
+    return image
+
+
+def base_family(image: str) -> str:
+    """debian | alpine | rhel | rhel-minimal | distroless | scratch | unknown"""
+    img = image.lower()
+    if not img or img.startswith("$"):
+        return "unknown"
+    if img == "scratch":
+        return "scratch"
+    if "distroless" in img or img.startswith("cgr.dev/chainguard/"):
+        return "distroless"
+    if "alpine" in img:
+        return "alpine"
+    if _RHEL.search(img):
+        return "rhel-minimal" if "minimal" in img or "micro" in img else "rhel"
+    if _DEBIAN.search(img):
+        return "debian"
+    first = img.split("/", 1)[0]
+    if "/" not in img or not ("." in first or ":" in first or first == "localhost"):
+        return "debian"  # Docker Hub official and community images are Debian-based unless tagged otherwise
+    return "unknown"
+
+
+def runs_nonroot_by_default(image: str) -> bool:
+    return any(p.search(image.lower()) for p in _NONROOT_BY_DEFAULT)
+
+
+def user_setup(family: str) -> tuple[list[str], str]:
+    """Dockerfile lines that create and switch to an unprivileged user, and the owner for COPY --chown."""
+    if family in {"distroless", "scratch"}:
+        return ["USER 65532:65532"], "65532:65532"
+    if family == "alpine":
+        return ["RUN addgroup -S app && adduser -S -G app app", "USER app"], "app:app"
+    if family == "rhel":
+        return ["RUN groupadd -r app && useradd -r -g app app", "USER app"], "app:app"
+    if family == "rhel-minimal":
+        return [
+            "RUN microdnf install -y shadow-utils && microdnf clean all \\",
+            " && groupadd -r app && useradd -r -g app app",
+            "USER app",
+        ], "app:app"
+    return ["RUN groupadd --system app && useradd --system --gid app --no-create-home app", "USER app"], "app:app"
+
+
+_FAMILY_LABEL = {
+    "debian": "Debian/Ubuntu",
+    "alpine": "Alpine",
+    "rhel": "RHEL/UBI",
+    "rhel-minimal": "UBI minimal",
+    "distroless": "distroless (no shell)",
+    "scratch": "scratch (no shell)",
+}
+
+
+def privileged_ports(instructions: list[Instruction]) -> list[int]:
+    ports = set()
+    for ins in instructions:
+        if ins.keyword == "EXPOSE":
+            for p in re.findall(r"\d+", ins.args):
+                if 0 < int(p) < 1024 and int(p) not in {22, 23}:
+                    ports.add(int(p))
+    return sorted(ports)
+
+
 def scan_dockerfile(file: ScanFile) -> list[NormalizedFinding]:
     instructions = parse_dockerfile(file.read_text())
     findings: list[NormalizedFinding] = []
@@ -283,22 +374,62 @@ def scan_dockerfile(file: ScanFile) -> list[NormalizedFinding]:
     users = [ins for ins in final_stage if ins.keyword == "USER"]
     last_user = users[-1].args.strip().split(":")[0] if users else None
     if last_user is None or last_user in {"root", "0"}:
+        image = final_base_image(instructions)
+        family = base_family(image)
+        setup, owner = user_setup(family)
         line = users[-1].line if users else final_stage[0].line
+        if users:
+            title, severity = "Container explicitly runs as root", Severity.HIGH
+            description = (
+                f"`{users[-1].raw}` switches the final image to root, so the container process runs as UID 0. "
+                "A container escape or application compromise then starts with root privileges."
+            )
+        elif runs_nonroot_by_default(image):
+            title, severity = "No explicit USER (base image already runs as non-root)", Severity.INFO
+            description = (
+                f"The base image '{image}' switches to an unprivileged user by default, so this container is "
+                "probably not running as root. Declaring USER explicitly documents the intent and keeps it safe "
+                "if the base image changes."
+            )
+        else:
+            title, severity = "No non-root USER is defined", Severity.HIGH
+            description = (
+                "The final build stage (starting at this FROM line) never switches to an unprivileged USER, so the "
+                "container process runs as root (UID 0) unless the base image sets a different user. A container "
+                "escape or application compromise then starts with root privileges. If your base image already "
+                "runs as non-root, mark this finding as a false positive."
+            )
+        remediation = "Create a dedicated unprivileged user and switch to it with USER before CMD/ENTRYPOINT."
+        if family in _FAMILY_LABEL:
+            remediation += f" The snippet below uses {_FAMILY_LABEL[family]} syntax, detected from '{image}'."
+        else:
+            remediation += (
+                " Base image type not recognised: on Alpine use `addgroup -S app && adduser -S -G app app`; "
+                "on RHEL/UBI use `groupadd -r app && useradd -r -g app app`; on distroless use `USER 65532`."
+            )
+        remediation += (
+            f" Copy application files with `COPY --chown={owner}` so the user can read and write them."
+        )
+        low_ports = privileged_ports(final_stage)
+        if low_ports:
+            remediation += (
+                f" Non-root processes cannot listen on port(s) {', '.join(map(str, low_ports))} (below 1024): make the "
+                "application listen on a high port such as 8080 and map it at runtime (e.g. `-p 80:8080`)."
+            )
+        fix = "\n".join([f"COPY --chown={owner} . /app", *setup])
         findings.append(
             _f(
                 "CG-DOCKER-001",
-                Severity.HIGH,
-                "Container runs as root" if users else "No non-root USER is defined",
+                severity,
+                title,
                 file,
                 line,
-                description=(
-                    "Without a non-root USER the container process runs as UID 0. A container escape or application "
-                    "compromise then starts with root privileges."
-                ),
-                remediation="Create a dedicated unprivileged user and switch to it with USER before CMD/ENTRYPOINT.",
-                evidence=users[-1].raw if users else None,
-                fix="RUN addgroup --system app && adduser --system --ingroup app app\nUSER app",
+                description=description,
+                remediation=remediation,
+                evidence=users[-1].raw if users else f"FROM {image}",
+                fix=fix,
                 cis="CIS Docker 4.1",
+                resource=image or None,
             )
         )
 
@@ -311,8 +442,17 @@ def scan_dockerfile(file: ScanFile) -> list[NormalizedFinding]:
                 file,
                 final_stage[0].line,
                 description="Without a health check the runtime cannot detect a hung or compromised process and restart it.",
-                remediation="Add a HEALTHCHECK (or rely on Kubernetes liveness/readiness probes if the image only runs on Kubernetes).",
-                fix="HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://localhost:8080/health || exit 1",
+                remediation=(
+                    "This image has no shell or wget/curl, so use Kubernetes liveness/readiness probes, or a HEALTHCHECK "
+                    "that runs a small health-check binary shipped in the image."
+                    if base_family(final_base_image(instructions)) in {"distroless", "scratch"}
+                    else "Add a HEALTHCHECK (or rely on Kubernetes liveness/readiness probes if the image only runs on Kubernetes)."
+                ),
+                fix=(
+                    None
+                    if base_family(final_base_image(instructions)) in {"distroless", "scratch"}
+                    else "HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://localhost:8080/health || exit 1"
+                ),
                 cis="CIS Docker 4.6",
             )
         )
@@ -342,8 +482,13 @@ def harden_dockerfile(text: str) -> str | None:
     from_idx = [i for i, ins in enumerate(instructions) if ins.keyword == "FROM"]
     final_stage = instructions[from_idx[-1]:] if from_idx else instructions
     users = [ins for ins in final_stage if ins.keyword == "USER"]
-    needs_user = not users or users[-1].args.strip().split(":")[0] in {"root", "0"}
-    needs_health = not any(ins.keyword == "HEALTHCHECK" for ins in final_stage)
+    image = final_base_image(instructions)
+    family = base_family(image)
+    no_shell = family in {"distroless", "scratch"}
+    needs_user = (not users and not runs_nonroot_by_default(image)) or (
+        bool(users) and users[-1].args.strip().split(":")[0] in {"root", "0"}
+    )
+    needs_health = not any(ins.keyword == "HEALTHCHECK" for ins in final_stage) and not no_shell
 
     if needs_user or needs_health:
         changed = True
@@ -363,10 +508,11 @@ def harden_dockerfile(text: str) -> str | None:
             if users:
                 out = [ln for ln in out if not re.match(r"(?i)^\s*USER\s+(root|0)(:\S+)?\s*$", ln)]
                 insert_at = min(insert_at, len(out))
+            setup, owner = user_setup(family)
             block += [
-                "# CloudGuard: run as an unprivileged user (use adduser -S on Alpine-based images)",
-                "RUN groupadd --system app && useradd --system --gid app --no-create-home app",
-                "USER app",
+                f"# CloudGuard: run as an unprivileged user ({_FAMILY_LABEL.get(family, 'Debian/Ubuntu')} syntax);"
+                f" copy app files with COPY --chown={owner}",
+                *setup,
             ]
         out[insert_at:insert_at] = block
     return "\n".join(out) + "\n" if changed else None

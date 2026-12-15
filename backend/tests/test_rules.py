@@ -96,3 +96,65 @@ def test_gitlab_ci_insecure():
     for rule in ("CG-CI-001", "CG-CI-002", "CG-CI-003", "CG-CI-004", "CG-CI-005", "CG-CI-006",
                  "CG-CI-007", "CG-CI-008", "CG-CI-010", "CG-CI-012"):
         assert rule in ids, rule
+
+
+def _df(tmp_path, text: str):
+    p = tmp_path / "Dockerfile"
+    p.write_text(text)
+    return scan_dockerfile(_file(p, ArtifactKind.DOCKERFILE))
+
+
+def _user_finding(findings):
+    return next(f for f in findings if f.rule_id == "CG-DOCKER-001")
+
+
+def test_user_fix_matches_base_image_family(tmp_path):
+    from app.scanners.builtin.dockerfile import base_family
+
+    assert base_family("python:3.12-slim") == "debian"
+    assert base_family("node:22-alpine") == "alpine"
+    assert base_family("registry.access.redhat.com/ubi9/ubi-minimal:9.5") == "rhel-minimal"
+    assert base_family("registry.access.redhat.com/ubi9/python-312") == "rhel"
+    assert base_family("gcr.io/distroless/static-debian12") == "distroless"
+    assert base_family("myregistry.example.com/team/base:1.0") == "unknown"
+
+    alpine = _user_finding(_df(tmp_path, "FROM node:22-alpine\nCMD [\"node\", \"a.js\"]\n"))
+    assert alpine.severity == Severity.HIGH
+    assert "adduser -S -G app app" in alpine.fix_snippet and "COPY --chown=app:app" in alpine.fix_snippet
+    assert "Alpine syntax" in alpine.remediation
+
+    minimal = _user_finding(_df(tmp_path, "FROM registry.access.redhat.com/ubi9/ubi-minimal:9.5\nCMD [\"x\"]\n"))
+    assert "microdnf install -y shadow-utils" in minimal.fix_snippet
+
+    distroless = _df(tmp_path, "FROM gcr.io/distroless/static-debian12:1.0\nCOPY app /app\nCMD [\"/app\"]\n")
+    assert _user_finding(distroless).fix_snippet.endswith("USER 65532:65532")
+    health = next(f for f in distroless if f.rule_id == "CG-DOCKER-003")
+    assert health.fix_snippet is None
+
+    unknown = _user_finding(_df(tmp_path, "FROM myregistry.example.com/team/base:1.0\nCMD [\"x\"]\n"))
+    assert "on Alpine use" in unknown.remediation
+
+
+def test_user_rule_respects_nonroot_base_images(tmp_path):
+    f = _user_finding(_df(tmp_path, "FROM gcr.io/distroless/python3-debian12:nonroot\nCMD [\"app.py\"]\n"))
+    assert f.severity == Severity.INFO
+    f = _user_finding(_df(tmp_path, "FROM nginxinc/nginx-unprivileged:1.27\n"))
+    assert f.severity == Severity.INFO
+    # an explicit USER root still overrides a non-root base image
+    f = _user_finding(_df(tmp_path, "FROM nginxinc/nginx-unprivileged:1.27\nUSER root\n"))
+    assert f.severity == Severity.HIGH and f.title == "Container explicitly runs as root"
+
+
+def test_user_rule_multistage_and_port_hint(tmp_path):
+    text = "FROM golang:1.23 AS build\nRUN go build -o /app\nFROM alpine:3.20 AS final\nCOPY --from=build /app /app\nEXPOSE 80\nCMD [\"/app\"]\n"
+    f = _user_finding(_df(tmp_path, text))
+    assert f.line_number == 3 and f.resource == "alpine:3.20"
+    assert "adduser -S" in f.fix_snippet
+    assert "port(s) 80" in f.remediation
+
+
+def test_hardening_uses_family_syntax():
+    assert "adduser -S -G app app" in harden_dockerfile("FROM python:3.12-alpine\nCMD [\"python\"]\n")
+    fixed = harden_dockerfile("FROM gcr.io/distroless/static-debian12:1.0\nCMD [\"/app\"]\n")
+    assert "USER 65532:65532" in fixed and "RUN " not in fixed and "HEALTHCHECK" not in fixed
+    assert harden_dockerfile("FROM nginxinc/nginx-unprivileged:1.27\nHEALTHCHECK CMD true\n") is None
