@@ -40,7 +40,7 @@ docker-compose.yml  Postgres, Redis, migrations, API, worker, frontend
 powershell -ExecutionPolicy Bypass -File infrastructure\scripts\demo.ps1          # add -Reset to start fresh
 ```
 
-This seeds the organization "Acme Fintech (demo)". It contains the project `payments-api`, whose score improves from 0 to 52 to 100 across three scans, and `platform-infra` (Terraform and CI). It then starts the app at http://localhost:3000. Sign in with **demo@cloudguard.local / DemoPassw0rd!**.
+This seeds the organization "Acme Fintech (demo)". It contains the project `payments-api`, whose score improves from 0 to 52 to 100 across three scans, and `platform-infra` (Terraform and CI). It then starts the app at http://localhost:3000. Sign in with **demo@example.com / DemoPassw0rd!**.
 
 ## Quick start with Docker (full stack, including all scanners)
 

@@ -36,5 +36,5 @@ Start-Sleep -Seconds 6
 Start-Process "http://localhost:3000/login"
 Write-Host ""
 Write-Host "CloudGuard demo running:  http://localhost:3000"
-Write-Host "Login: demo@cloudguard.local / DemoPassw0rd!"
+Write-Host "Login: demo@example.com / DemoPassw0rd!"
 Write-Host "Two windows titled 'CloudGuard ... DO NOT CLOSE' are the app. Keep them open; close them only to stop the demo."

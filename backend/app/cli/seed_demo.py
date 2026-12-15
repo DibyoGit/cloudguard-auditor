@@ -1,6 +1,6 @@
 """Create a demo organization with realistic scan history.
 
-    python -m app.cli.seed_demo [--email demo@cloudguard.local] [--password ...]
+    python -m app.cli.seed_demo [--email demo@example.com] [--password ...]
 
 Idempotent: if the demo user already exists nothing is changed.
 Scans are executed synchronously, so this works without Redis or a worker.
@@ -67,7 +67,7 @@ def seed(email: str, password: str) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--email", default="demo@cloudguard.local")
+    parser.add_argument("--email", default="demo@example.com")
     parser.add_argument("--password", default="DemoPassw0rd!")
     args = parser.parse_args()
     seed(args.email, args.password)
