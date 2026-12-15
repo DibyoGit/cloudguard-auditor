@@ -1,0 +1,64 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { AuthCard } from "@/components/common/AuthCard";
+import { ErrorBox } from "@/components/common/Feedback";
+import { post } from "@/lib/api";
+
+function safeNext(next: string | null): string {
+  // only allow same-site relative paths (prevents open redirects)
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+}
+
+function LoginForm() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(null);
+    try {
+      await post("/auth/login", { email: form.get("email"), password: form.get("password") });
+      router.replace(safeNext(params.get("next")));
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthCard title="Sign in">
+      <form onSubmit={onSubmit} className="space-y-4">
+        <ErrorBox message={error} />
+        <div>
+          <label className="label" htmlFor="email">Email</label>
+          <input id="email" name="email" type="email" autoComplete="email" required className="input" />
+        </div>
+        <div>
+          <label className="label" htmlFor="password">Password</label>
+          <input id="password" name="password" type="password" autoComplete="current-password" required className="input" />
+        </div>
+        <button type="submit" disabled={busy} className="btn-primary w-full">
+          {busy ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+      <p className="mt-4 text-center text-sm text-ink-2">
+        No account? <Link href="/register" className="text-brand hover:underline">Create one free</Link>
+      </p>
+    </AuthCard>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}

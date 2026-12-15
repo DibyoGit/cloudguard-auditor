@@ -1,0 +1,122 @@
+export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+export type Category = "DOCKERFILE" | "KUBERNETES" | "TERRAFORM" | "GITLAB_CI" | "UNKNOWN";
+export type ScanStatus = "PENDING" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+export type FindingStatus = "OPEN" | "ACCEPTED_RISK" | "FALSE_POSITIVE" | "RESOLVED";
+
+export type SeverityCounts = Record<Severity, number>;
+
+export interface PlanUsage {
+  plan: string;
+  plan_name: string;
+  scans_used: number;
+  scans_limit: number | null;
+  pdf_reports: boolean;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  full_name: string | null;
+  role: string;
+  organization: { id: string; name: string; plan: string };
+  usage: PlanUsage;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+  scan_count: number;
+  latest_score: number | null;
+  latest_scan_at: string | null;
+}
+
+export interface Scan {
+  id: string;
+  project_id: string;
+  project_name: string | null;
+  scan_type: string;
+  status: ScanStatus;
+  security_score: number | null;
+  grade: string;
+  total_findings: number;
+  severity_counts: SeverityCounts;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  error_message: string | null;
+}
+
+export interface Artifact {
+  id: string;
+  original_name: string;
+  kind: Category;
+  sha256: string;
+  file_size: number;
+}
+
+export interface ScannerRun {
+  id: string;
+  scanner_name: string;
+  scanner_version: string | null;
+  status: "PENDING" | "RUNNING" | "COMPLETED" | "FAILED" | "SKIPPED";
+  findings_count: number;
+  error_message: string | null;
+}
+
+export interface ScanDetail extends Scan {
+  artifacts: Artifact[];
+  scanner_runs: ScannerRun[];
+  category_counts: Partial<Record<Category, number>>;
+  has_report: boolean;
+}
+
+export interface Finding {
+  id: string;
+  rule_id: string;
+  scanner: string;
+  category: Category;
+  severity: Severity;
+  title: string;
+  description: string | null;
+  resource: string | null;
+  file_path: string | null;
+  line_number: number | null;
+  remediation: string | null;
+  evidence: string | null;
+  fix_snippet: string | null;
+  compliance: string | null;
+  reference_url: string | null;
+  status: FindingStatus;
+  fingerprint: string;
+}
+
+export interface Comparison {
+  previous_scan_id: string | null;
+  previous_score: number | null;
+  current_score: number | null;
+  score_delta: number | null;
+  new: Finding[];
+  resolved: Finding[];
+  unchanged_count: number;
+}
+
+export interface CorrectedFile {
+  artifact_id: string;
+  original_name: string;
+  kind: Category;
+  corrected: string | null;
+  note: string;
+}
+
+export interface Dashboard {
+  project_count: number;
+  scan_count: number;
+  average_score: number | null;
+  open_findings: SeverityCounts;
+  recent_scans: Scan[];
+  trend: { scan_id: string; created_at: string; score: number | null; project_name: string | null }[];
+  top_rules: { rule_id: string; severity: Severity; title: string; count: number }[];
+  usage: PlanUsage;
+}

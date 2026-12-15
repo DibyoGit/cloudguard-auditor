@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, monospace;
+  --color-brand: #1757ac;
+  --color-brand-strong: #0f3f7d;
+  --color-plane: #f9f9f9;
+  --color-ink: #191919;
+  --color-ink-2: #666666;
+  --color-hair: #e7e7e7;
+}
+
+html,
+body {
+  background: var(--color-plane);
+  color: var(--color-ink);
+}
+
+@utility card {
+  @apply rounded-xl border border-black/10 bg-white;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-brand text-white hover:bg-brand-strong;
+}
+@utility btn-secondary {
+  @apply btn border border-black/15 bg-white text-ink hover:bg-neutral-50;
+}
+@utility input {
+  @apply w-full rounded-lg border border-black/15 bg-white px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20;
+}
+@utility label {
+  @apply mb-1 block text-sm font-medium text-ink;
+}
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

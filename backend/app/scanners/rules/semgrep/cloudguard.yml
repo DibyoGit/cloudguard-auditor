@@ -1,0 +1,60 @@
+rules:
+  - id: cloudguard-aws-access-key-id
+    languages: [generic]
+    severity: ERROR
+    message: An AWS access key ID is committed in this file.
+    pattern-regex: '\b(AKIA|ASIA)[0-9A-Z]{16}\b'
+    metadata:
+      title: AWS access key committed to configuration
+      cloudguard_severity: CRITICAL
+      remediation: Deactivate and rotate the key in IAM, remove it from the file and Git history, and use IAM roles or OIDC federation instead of static keys.
+
+  - id: cloudguard-private-key
+    languages: [generic]
+    severity: ERROR
+    message: A private key is embedded in this file.
+    pattern-regex: '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY'
+    metadata:
+      title: Private key committed to configuration
+      cloudguard_severity: CRITICAL
+      remediation: Revoke the key, remove it from the repository history and load it from a secret manager at runtime.
+
+  - id: cloudguard-gitlab-token
+    languages: [generic]
+    severity: ERROR
+    message: A GitLab personal/project access token is committed in this file.
+    pattern-regex: '\bglpat-[A-Za-z0-9_\-]{20,}'
+    metadata:
+      title: GitLab access token committed to configuration
+      cloudguard_severity: CRITICAL
+      remediation: Revoke the token in GitLab and store the replacement as a masked, protected CI/CD variable.
+
+  - id: cloudguard-github-token
+    languages: [generic]
+    severity: ERROR
+    message: A GitHub token is committed in this file.
+    pattern-regex: '\bgh[pousr]_[A-Za-z0-9]{30,}'
+    metadata:
+      title: GitHub token committed to configuration
+      cloudguard_severity: CRITICAL
+      remediation: Revoke the token on GitHub and use a secret store.
+
+  - id: cloudguard-slack-webhook
+    languages: [generic]
+    severity: WARNING
+    message: A Slack incoming webhook URL is committed in this file.
+    pattern-regex: 'https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]+'
+    metadata:
+      title: Slack webhook URL committed to configuration
+      cloudguard_severity: HIGH
+      remediation: Regenerate the webhook and inject it as a secret.
+
+  - id: cloudguard-generic-password-assignment
+    languages: [generic]
+    severity: WARNING
+    message: A literal password appears to be assigned in this file.
+    pattern-regex: '(?i)\b(password|passwd|db_pass(word)?)\b\s*[:=]\s*["'']?(?!\$|\{\{|<|changeme|example|var\.)[^\s"''$]{6,}'
+    metadata:
+      title: Possible hard-coded password
+      cloudguard_severity: HIGH
+      remediation: Move the password into a secret manager or a masked CI/CD variable and rotate it.

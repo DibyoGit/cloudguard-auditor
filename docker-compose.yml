@@ -1,0 +1,122 @@
+# Local development stack. Ports are bound to 127.0.0.1 only.
+#   docker compose up -d --build
+#   UI: http://localhost:3000   API docs: http://localhost:8000/docs
+
+x-backend-env: &backend-env
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  DATABASE_URL: postgresql+psycopg://cloudguard:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/cloudguard
+  REDIS_URL: redis://redis:6379/0
+  QUEUE_MODE: rq
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  CORS_ORIGINS: '["http://localhost:3000"]'
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: cloudguard-postgres
+    environment:
+      POSTGRES_DB: cloudguard
+      POSTGRES_USER: cloudguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [backend, host_access]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudguard"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: cloudguard-redis
+    command: redis-server --appendonly yes
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    networks: [backend, host_access]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    build: { context: ./backend, target: api }
+    command: ["alembic", "upgrade", "head"]
+    environment: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+    restart: "no"
+
+  api:
+    build: { context: ./backend, target: api }
+    container_name: cloudguard-api
+    environment: *backend-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - storage_data:/data/storage
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [backend, frontend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # The worker runs third-party scanners against customer files. It is hardened and
+  # attached only to the internal network: it can reach Postgres/Redis but not the internet.
+  worker:
+    build: { context: ./backend, target: worker }
+    environment:
+      <<: *backend-env
+      SCANNER_TIMEOUT_SECONDS: "300"
+      SCANNER_MEMORY_LIMIT_MB: "1536"
+    volumes:
+      - storage_data:/data/storage:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [backend]
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    cpus: 1.5
+    pids_limit: 256
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://api:8000
+    container_name: cloudguard-frontend
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [api]
+    networks: [frontend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  backend:
+    internal: true
+  frontend: {}
+  # only so Postgres/Redis can be published on 127.0.0.1 for running the API outside Docker
+  host_access: {}
+
+volumes:
+  postgres_data:
+  redis_data:
+  storage_data:

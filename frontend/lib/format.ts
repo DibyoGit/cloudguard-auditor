@@ -1,0 +1,38 @@
+import type { Category, Severity } from "@/types";
+
+export const SEVERITIES: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
+
+// Severity is a status scale: reserved status colours, always shown with a text label.
+export const SEVERITY_STYLE: Record<Severity, { dot: string; badge: string; label: string }> = {
+  CRITICAL: { dot: "#dc3c3d", badge: "bg-[#dc3c3d] text-white", label: "Critical" },
+  HIGH: { dot: "#f18a59", badge: "bg-[#f18a59] text-[#0b0b0b]", label: "High" },
+  MEDIUM: { dot: "#fbb315", badge: "bg-[#fbb315] text-[#0b0b0b]", label: "Medium" },
+  LOW: { dot: "#257de0", badge: "bg-[#e8f1fc] text-[#1757ac]", label: "Low" },
+  INFO: { dot: "#9c9c9c", badge: "bg-neutral-100 text-neutral-600", label: "Info" },
+};
+
+export const CATEGORY_LABEL: Record<Category, string> = {
+  DOCKERFILE: "Docker",
+  KUBERNETES: "Kubernetes",
+  TERRAFORM: "Terraform",
+  GITLAB_CI: "GitLab CI/CD",
+  UNKNOWN: "Other",
+};
+
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function scoreColor(score: number | null | undefined): string {
+  if (score == null) return "text-neutral-400";
+  if (score >= 75) return "text-[#006c10]";
+  if (score >= 50) return "text-[#a15c00]";
+  return "text-[#b42318]";
+}

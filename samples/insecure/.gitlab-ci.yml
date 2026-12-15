@@ -1,0 +1,35 @@
+image: python:latest
+
+variables:
+  AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+include:
+  - remote: https://example.com/ci/templates.yml
+
+stages:
+  - build
+  - test
+  - deploy
+
+build:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker build -t app .
+
+test:
+  stage: test
+  script:
+    - curl -sSL https://install.example.com | sh
+    - echo "Token is $DEPLOY_TOKEN"
+    - pytest
+
+deploy:
+  stage: deploy
+  script:
+    - curl -k https://deploy.example.com/hook
