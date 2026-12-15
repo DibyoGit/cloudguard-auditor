@@ -31,7 +31,7 @@ class SemgrepScanner(Scanner):
         if not binary:
             return None
         try:
-            return first_line(run_process([binary, "--version"], cwd=get_settings().storage_dir.resolve(), timeout=60).stdout) or None
+            return first_line(run_process([binary, "--version"], cwd=Path.cwd(), timeout=60).stdout) or None
         except Exception:  # noqa: BLE001
             return None
 

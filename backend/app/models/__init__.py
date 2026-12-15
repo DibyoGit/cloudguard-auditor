@@ -1,5 +1,6 @@
 from app.models.base import Base
 from app.models.entities import (
+    ApiKey,
     Artifact,
     Finding,
     Membership,
@@ -32,6 +33,7 @@ __all__ = [
     "ScannerRun",
     "Finding",
     "Report",
+    "ApiKey",
     "ArtifactKind",
     "ScanStatus",
     "ScanType",

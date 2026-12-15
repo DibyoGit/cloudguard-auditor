@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from xml.sax.saxutils import escape
 
@@ -13,6 +14,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    Image,
     KeepTogether,
     PageBreak,
     Paragraph,
@@ -40,6 +42,8 @@ CATEGORY_LABELS = {
     "KUBERNETES": "Kubernetes",
     "TERRAFORM": "Terraform",
     "GITLAB_CI": "GitLab CI/CD",
+    "DEPENDENCIES": "Dependencies",
+    "CONTAINER_IMAGE": "Container image",
     "UNKNOWN": "Other",
 }
 INK = colors.HexColor("#1a202c")
@@ -78,30 +82,73 @@ def _score_color(score: int | None):
     return colors.HexColor("#b42318")
 
 
-def _footer(canvas, doc):
-    canvas.saveState()
-    canvas.setFont("Helvetica", 7.5)
-    canvas.setFillColor(MUTED)
-    canvas.drawString(18 * mm, 10 * mm, "CloudGuard Auditor — Confidential security assessment")
-    canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")
-    canvas.restoreState()
+@dataclass
+class Branding:
+    """White-label settings: the consultancy's name, accent colour and logo replace CloudGuard's."""
+
+    name: str
+    color: str | None = None  # "#RRGGBB"
+    logo: bytes | None = None  # PNG or JPEG
+
+
+def _make_footer(label: str):
+    def _footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(MUTED)
+        canvas.drawString(18 * mm, 10 * mm, f"{label} — Confidential security assessment")
+        canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")
+        canvas.restoreState()
+
+    return _footer
+
+
+def _logo_flowable(data: bytes, max_w: float = 45 * mm, max_h: float = 16 * mm):
+    img = Image(io.BytesIO(data))
+    ratio = min(max_w / img.imageWidth, max_h / img.imageHeight, 1.0)
+    img.drawWidth, img.drawHeight = img.imageWidth * ratio, img.imageHeight * ratio
+    img.hAlign = "LEFT"
+    return img
 
 
 def build_report(
-    *, scan: Scan, project: Project, organization: Organization, findings: list[Finding], comparison: ComparisonOut | None
+    *,
+    scan: Scan,
+    project: Project,
+    organization: Organization,
+    findings: list[Finding],
+    comparison: ComparisonOut | None,
+    branding: Branding | None = None,
+    client_name: str | None = None,
 ) -> bytes:
+    """Objects are duck-typed: ORM rows (API) or simple namespaces (CLI) both work."""
     s = _styles()
+    if branding and branding.color:
+        try:
+            s["title"].textColor = colors.HexColor(branding.color)
+        except ValueError:
+            pass
+    author = branding.name if branding else "CloudGuard Auditor"
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm,
-        title=f"Security assessment — {project.name}", author="CloudGuard Auditor",
+        title=f"Security assessment — {project.name}", author=author,
     )
     story: list = []
     generated = datetime.now(UTC).strftime("%d %b %Y %H:%M UTC")
 
     # --- cover / executive summary ---------------------------------------------
+    if branding and branding.logo:
+        try:
+            story += [_logo_flowable(branding.logo), Spacer(1, 8)]
+        except Exception:  # noqa: BLE001, S110 - a broken logo must never break the report
+            pass
     story.append(_p("Infrastructure Security Assessment", s["title"]))
-    story.append(_p(f"{organization.name} · Project: {project.name} · Generated {generated}", s["subtitle"]))
+    if branding:
+        who = f"Prepared for {client_name or organization.name} by {branding.name}"
+    else:
+        who = f"{client_name or organization.name}"
+    story.append(_p(f"{who} · Project: {project.name} · Generated {generated}", s["subtitle"]))
 
     score = scan.security_score
     score_style = ParagraphStyle("sc2", parent=s["score"], textColor=_score_color(score))
@@ -230,5 +277,6 @@ def build_report(
         "is not a certification of compliance with any standard. CIS and OWASP references indicate related controls only.",
         s["small"],
     ))
-    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    footer = _make_footer(author)
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()

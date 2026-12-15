@@ -25,6 +25,11 @@ export function ScanTable({ scans, showProject = true }: { scans: Scan[]; showPr
                 <Link href={`/scans/${s.id}`} className="font-medium text-brand hover:underline">
                   {formatDate(s.created_at)}
                 </Link>
+                {s.source === "CLI" && (
+                  <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-ink-2" title={[s.repository, s.branch].filter(Boolean).join(" @ ")}>
+                    CLI{s.branch ? ` · ${s.branch}` : ""}
+                  </span>
+                )}
               </td>
               {showProject && <td className="px-4 py-3">{s.project_name ?? "—"}</td>}
               <td className="px-4 py-3">

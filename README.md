@@ -1,11 +1,13 @@
 # CloudGuard Auditor
 
-Upload infrastructure configuration and get a prioritised, explainable security assessment:
+Scan infrastructure configuration and get a prioritised, explainable security assessment, either in your own CI
+pipeline with the **CloudGuard CLI** (files never leave your environment) or by uploading files to the dashboard:
 
 - **Docker**: root users, unpinned images, secrets in `ENV`/`ARG`, `curl | sh`, exposed SSH, and more. Mapped to the CIS Docker Benchmark.
 - **Kubernetes**: privileged pods, security contexts, capabilities, host namespaces, `hostPath`, RBAC wildcards, `cluster-admin`, probes, limits. Mapped to CIS Kubernetes section 5.
 - **Terraform (AWS)**: public S3, `0.0.0.0/0` admin ports, public or unencrypted RDS, IMDSv1, `*:*` IAM, hard-coded keys, CloudTrail and EKS settings.
 - **GitLab CI/CD**: secrets in pipelines, privileged Docker-in-Docker, unprotected deploy jobs, remote includes, secrets echoed to logs, missing security stages.
+- **Dependencies and images** (CLI): known CVEs in lockfiles (`package-lock.json`, `requirements.txt`, `go.sum`, ...) and container images, via Trivy.
 
 Each scan produces:
 
@@ -14,20 +16,37 @@ Each scan produces:
 - a suggested configuration snippet for each finding
 - full corrected Dockerfiles and Kubernetes manifests
 - a comparison with the project's previous scan
-- a downloadable PDF audit report
+- a downloadable PDF audit report, optionally white-labelled with your company's name, colour and logo
+- JSON and SARIF output from the CLI, and a CI gate (`--fail-on high`)
 
 Scanning combines the **CloudGuard built-in rule engine**, which is always available, with **Trivy**, **Checkov** and **Semgrep** when they are installed on the worker.
+
+## Scan in CI with the CLI
+
+```bash
+# local, with Docker
+docker run --rm -v "$PWD:/src" ghcr.io/dibyogit/cloudguard-cli scan . --fail-on high --pdf report.pdf
+
+# or from a checkout of this repository
+cd backend && python -m app.cli.main scan ../samples/insecure --json out.json --sarif out.sarif
+```
+
+GitLab CI and GitHub Actions templates are in [integrations/](integrations/), and the CLI reference is in
+[docs/cli.md](docs/cli.md). With `--upload` and an organization API key (dashboard > Settings), only the normalised
+findings, file names and hashes are sent to the dashboard. File contents are never sent.
 
 ## Repository layout
 
 ```
 backend/            FastAPI API, scanners, RQ worker, Alembic migrations, tests
-  app/api/v1/       HTTP endpoints (auth, projects, uploads, scans, findings, dashboard)
+  app/api/v1/       HTTP endpoints (auth, projects, uploads, scans, findings, dashboard, settings, ingest)
+  app/cli/          CloudGuard CLI (`python -m app.cli.main scan`) and the demo seeder
   app/services/     upload validation, storage, scan orchestration, scoring, PDF report
   app/repositories/ tenant-scoped database queries
-  app/scanners/     builtin/ rules + trivy.py, checkov.py, semgrep.py, normalizer.py
+  app/scanners/     builtin/ rules, trivy.py, trivy_vuln.py, checkov.py, semgrep.py, engine.py, normalizer.py
   app/workers/      scan_worker.py
 frontend/           Next.js (App Router, TypeScript, Tailwind) + Playwright e2e test
+integrations/       GitLab CI template and GitHub Action for the CLI
 samples/            deliberately insecure (and secure) example files for demos and tests
 docs/               architecture.md, api-design.md, security-model.md
 infrastructure/     helper scripts for Windows development
@@ -128,7 +147,7 @@ All settings are environment variables (see `backend/app/core/config.py`):
 
 ## Plans
 
-Free: 5 scans a month. Developer: $9. Professional: $29. Consultancy: $79. These prices are hypotheses to test with beta customers, and the limits live in `backend/app/core/plans.py`. Billing is not integrated yet. To change an organization's plan, update the `organizations.plan` column.
+Free: 5 scans a month. Developer: $9. Professional: $29. Consultancy: $79. Professional and Consultancy include white-label reports. CLI uploads count as scans; local CLI runs without `--upload` are not limited. These prices are hypotheses to test with beta customers, and the limits live in `backend/app/core/plans.py`. Billing is not integrated yet. To change an organization's plan, update the `organizations.plan` column.
 
 ## Security
 
@@ -136,8 +155,8 @@ Read [docs/security-model.md](docs/security-model.md) before exposing the servic
 
 ## Roadmap (phase 2)
 
-- GitHub and GitLab repository integration, scheduled scans and merge-request comments
+- merge-request comments and scheduled scans
 - an AI remediation assistant that explains findings and proposes patches
-- Helm charts, Azure and GCP Terraform rules, and container image vulnerability scanning
+- Helm charts, and Azure and GCP Terraform rules
 - compliance mapping reports (CIS, ISO 27001 and SOC 2 evidence, not certification)
 - billing, team invitations and a role-management UI

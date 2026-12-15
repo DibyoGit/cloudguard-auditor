@@ -18,6 +18,9 @@ the "before public launch" list is not optional.
 | Secret leakage in results | Secret values masked in titles, evidence and descriptions before storage; Semgrep secret matches never stored | `scanners/normalizer.py` |
 | Stack-trace disclosure | Generic 500 handler; worker stores a generic error message for customers | `main.py`, worker |
 | Unauthorized report access | Ownership checked before PDF generation/download; reports stored under the org's key prefix | `api/v1/scans.py` |
+| CI API keys | `cg_` + 256-bit random token, only SHA-256 hash stored, shown once, revocable, scoped to ingestion only (cannot read data), 30 uploads/min per key | `core/security.py`, `api/deps.py`, `api/v1/settings.py` |
+| Untrusted CLI uploads | Pydantic schema with length limits, max 5,000 findings, secrets re-masked, non-http(s) URLs dropped, fingerprints and score recomputed server-side, quota enforced | `api/v1/ingest.py` |
+| Malicious logo images | PNG/JPEG only, 500 KB, decompression-bomb pixel limit, re-encoded to a fresh PNG (metadata and trailing data dropped) | `api/v1/settings.py` |
 | Vulnerable dependencies | Version ranges pinned in requirements; scan with `pip-audit` / `npm audit` in CI | `requirements*.txt` |
 
 We never execute customer content: no `docker build`, no `terraform plan`, no running of pipeline scripts.

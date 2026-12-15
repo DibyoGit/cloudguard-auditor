@@ -16,6 +16,8 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   KUBERNETES: "Kubernetes",
   TERRAFORM: "Terraform",
   GITLAB_CI: "GitLab CI/CD",
+  DEPENDENCIES: "Dependencies",
+  CONTAINER_IMAGE: "Container image",
   UNKNOWN: "Other",
 };
 

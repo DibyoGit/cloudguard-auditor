@@ -1,0 +1,45 @@
+name: CLI image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths: [backend/**, integrations/**, .github/workflows/cli-image.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build CLI image
+        run: docker build --target cli -t cloudguard-cli:ci backend
+      - name: Smoke test against the samples
+        run: |
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/samples:/src" cloudguard-cli:ci \
+            scan secure --fail-on none --limit 3
+          set +e
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/samples:/src" cloudguard-cli:ci \
+            scan insecure --scanners builtin --fail-on high
+          test $? -eq 1
+      - name: Publish to GitHub Container Registry
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image=ghcr.io/dibyogit/cloudguard-cli
+          tag=latest
+          [ "$REF_TYPE" = "tag" ] && tag="$REF_NAME"
+          docker tag cloudguard-cli:ci "$image:$tag"
+          docker tag cloudguard-cli:ci "$image:sha-${GITHUB_SHA::12}"
+          docker push "$image:$tag"
+          docker push "$image:sha-${GITHUB_SHA::12}"

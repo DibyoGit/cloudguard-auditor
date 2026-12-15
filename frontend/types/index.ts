@@ -1,5 +1,12 @@
 export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
-export type Category = "DOCKERFILE" | "KUBERNETES" | "TERRAFORM" | "GITLAB_CI" | "UNKNOWN";
+export type Category =
+  | "DOCKERFILE"
+  | "KUBERNETES"
+  | "TERRAFORM"
+  | "GITLAB_CI"
+  | "DEPENDENCIES"
+  | "CONTAINER_IMAGE"
+  | "UNKNOWN";
 export type ScanStatus = "PENDING" | "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
 export type FindingStatus = "OPEN" | "ACCEPTED_RISK" | "FALSE_POSITIVE" | "RESOLVED";
 
@@ -11,6 +18,7 @@ export interface PlanUsage {
   scans_used: number;
   scans_limit: number | null;
   pdf_reports: boolean;
+  white_label: boolean;
 }
 
 export interface Me {
@@ -26,6 +34,7 @@ export interface Project {
   id: string;
   name: string;
   description: string | null;
+  client_name: string | null;
   created_at: string;
   scan_count: number;
   latest_score: number | null;
@@ -46,6 +55,11 @@ export interface Scan {
   started_at: string | null;
   completed_at: string | null;
   error_message: string | null;
+  source: "UPLOAD" | "CLI";
+  repository: string | null;
+  branch: string | null;
+  commit_sha: string | null;
+  ci_url: string | null;
 }
 
 export interface Artifact {
@@ -119,4 +133,24 @@ export interface Dashboard {
   trend: { scan_id: string; created_at: string; score: number | null; project_name: string | null }[];
   top_rules: { rule_id: string; severity: Severity; title: string; count: number }[];
   usage: PlanUsage;
+}
+
+export interface ApiKey {
+  id: string;
+  name: string;
+  prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface ApiKeyCreated extends ApiKey {
+  key: string;
+}
+
+export interface Branding {
+  brand_name: string | null;
+  brand_color: string | null;
+  has_logo: boolean;
+  available: boolean;
 }

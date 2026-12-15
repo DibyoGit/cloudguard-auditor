@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
-from app.models.enums import FindingStatus, MembershipRole, ScannerRunStatus, ScanStatus
+from app.models.enums import FindingStatus, MembershipRole, ScannerRunStatus, ScanSource, ScanStatus
 
 
 def _pk() -> Mapped[uuid.UUID]:
@@ -37,6 +37,10 @@ class Organization(Base):
     id: Mapped[uuid.UUID] = _pk()
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     plan: Mapped[str] = mapped_column(String(30), nullable=False, default="FREE", server_default="FREE")
+    # White-label branding for PDF reports (Professional and Consultancy plans).
+    brand_name: Mapped[str | None] = mapped_column(String(200))
+    brand_color: Mapped[str | None] = mapped_column(String(7))
+    brand_logo_key: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -82,6 +86,7 @@ class Project(Base):
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    client_name: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -115,6 +120,11 @@ class Scan(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_message: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default=ScanSource.UPLOAD, server_default="UPLOAD")
+    repository: Mapped[str | None] = mapped_column(String(300))
+    branch: Mapped[str | None] = mapped_column(String(200))
+    commit_sha: Mapped[str | None] = mapped_column(String(64))
+    ci_url: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
 
     project: Mapped[Project] = relationship(
@@ -198,3 +208,22 @@ class Report(Base):
     created_at: Mapped[datetime] = _created_at()
 
     scan: Mapped[Scan] = relationship(back_populates="report")
+
+
+class ApiKey(Base):
+    """Organization API key for CI/CLI ingestion. Only a SHA-256 hash of the key is stored."""
+
+    __tablename__ = "api_keys"
+    __table_args__ = (Index("idx_api_keys_organization", "organization_id"),)
+
+    id: Mapped[uuid.UUID] = _pk()
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = _created_at()
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    organization: Mapped[Organization] = relationship()

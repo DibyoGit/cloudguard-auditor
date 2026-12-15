@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Finding, Membership, Organization, Project, Report, Scan, User
+from app.models import ApiKey, Finding, Membership, Organization, Project, Report, Scan, User
 from app.models.enums import ScanStatus
 
 
@@ -102,3 +102,16 @@ def get_finding(db: Session, org_id: uuid.UUID, finding_id: uuid.UUID) -> Findin
 
 def get_report(db: Session, scan_id: uuid.UUID) -> Report | None:
     return db.scalar(select(Report).where(Report.scan_id == scan_id))
+
+
+# --- API keys ------------------------------------------------------------------
+def list_api_keys(db: Session, org_id: uuid.UUID) -> list[ApiKey]:
+    return list(db.scalars(select(ApiKey).where(ApiKey.organization_id == org_id).order_by(ApiKey.created_at.desc())))
+
+
+def get_api_key(db: Session, org_id: uuid.UUID, key_id: uuid.UUID) -> ApiKey | None:
+    return db.scalar(select(ApiKey).where(ApiKey.id == key_id, ApiKey.organization_id == org_id))
+
+
+def get_api_key_by_hash(db: Session, key_hash: str) -> ApiKey | None:
+    return db.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))

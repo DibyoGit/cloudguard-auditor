@@ -32,3 +32,17 @@ COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
 ENV SCANNER_HOME=/tmp/scanner-home TRIVY_CACHE_DIR=/tmp/trivy-cache
 USER app
 CMD ["rq", "worker", "scans", "--with-scheduler", "--url", "redis://redis:6379/0"]
+
+# Command-line scanner for CI pipelines: ghcr.io/dibyogit/cloudguard-cli
+#   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" ghcr.io/dibyogit/cloudguard-cli scan . --fail-on high
+FROM worker AS cli
+USER root
+RUN printf '#!/bin/sh\nexec python -m app.cli.main "$@"\n' > /usr/local/bin/cloudguard \
+ && chmod 0755 /usr/local/bin/cloudguard \
+ && mkdir -p /src
+ENV PYTHONPATH=/srv
+WORKDIR /src
+USER app
+HEALTHCHECK NONE
+ENTRYPOINT ["cloudguard"]
+CMD ["scan", ".", "--fail-on", "high"]
