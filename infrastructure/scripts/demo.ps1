@@ -28,13 +28,13 @@ Push-Location $backend
 & .\.venv\Scripts\python -m app.cli.seed_demo
 Pop-Location
 
-$apiCmd = "`$env:DATABASE_URL='$($env:DATABASE_URL)'; `$env:STORAGE_DIR='$($env:STORAGE_DIR)'; `$env:QUEUE_MODE='inline'; .\.venv\Scripts\uvicorn app.main:app --port 8000"
+$apiCmd = "`$host.UI.RawUI.WindowTitle='CloudGuard BACKEND - DO NOT CLOSE during demo'; `$env:DATABASE_URL='$($env:DATABASE_URL)'; `$env:STORAGE_DIR='$($env:STORAGE_DIR)'; `$env:QUEUE_MODE='inline'; .\.venv\Scripts\uvicorn app.main:app --port 8000"
 Start-Process powershell -WorkingDirectory $backend -ArgumentList "-NoExit", "-Command", $apiCmd
-Start-Process powershell -WorkingDirectory $frontend -ArgumentList "-NoExit", "-Command", "`$env:BACKEND_URL='http://localhost:8000'; npx next start -p 3000"
+Start-Process powershell -WorkingDirectory $frontend -ArgumentList "-NoExit", "-Command", "`$host.UI.RawUI.WindowTitle='CloudGuard WEBSITE - DO NOT CLOSE during demo'; `$env:BACKEND_URL='http://localhost:8000'; npx next start -p 3000"
 
 Start-Sleep -Seconds 6
 Start-Process "http://localhost:3000/login"
 Write-Host ""
 Write-Host "CloudGuard demo running:  http://localhost:3000"
 Write-Host "Login: demo@cloudguard.local / DemoPassw0rd!"
-Write-Host "Close the two PowerShell windows to stop it."
+Write-Host "Two windows titled 'CloudGuard ... DO NOT CLOSE' are the app. Keep them open; close them only to stop the demo."
