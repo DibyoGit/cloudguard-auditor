@@ -37,6 +37,7 @@ def plan_usage(db: Session, org) -> PlanUsage:
         scans_used=repo.scans_this_month(db, org.id),
         scans_limit=limits.scans_per_month,
         pdf_reports=limits.pdf_reports,
+        white_label=limits.white_label,
     )
 
 
@@ -111,6 +112,11 @@ def scan_out(scan: Scan, project_name: str | None = None) -> ScanOut:
         started_at=scan.started_at,
         completed_at=scan.completed_at,
         error_message=scan.error_message,
+        source=scan.source or "UPLOAD",
+        repository=scan.repository,
+        branch=scan.branch,
+        commit_sha=scan.commit_sha,
+        ci_url=scan.ci_url,
     )
 
 

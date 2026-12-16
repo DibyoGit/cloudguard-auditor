@@ -30,12 +30,16 @@ class ScanContext:
     workdir: Path
     files: list[ScanFile]
     timeout_seconds: int = 600
+    images: list[str] = field(default_factory=list)  # container image references (CLI --image)
 
     def files_of(self, *kinds: ArtifactKind) -> list[ScanFile]:
         return [f for f in self.files if f.kind in kinds]
 
     def kinds(self) -> set[ArtifactKind]:
-        return {f.kind for f in self.files}
+        kinds = {f.kind for f in self.files}
+        if self.images:
+            kinds.add(ArtifactKind.CONTAINER_IMAGE)
+        return kinds
 
     def kind_for_path(self, path: str | None) -> ArtifactKind:
         if not path:

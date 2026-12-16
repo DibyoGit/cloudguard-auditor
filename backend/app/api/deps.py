@@ -4,6 +4,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from threading import Lock
 
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -11,9 +12,9 @@ from sqlalchemy.orm import Session
 
 from app import repositories as repo
 from app.core.config import get_settings
-from app.core.security import decode_access_token
+from app.core.security import API_KEY_PREFIX, decode_access_token, hash_api_key
 from app.db import get_db
-from app.models import Membership, Organization, User
+from app.models import ApiKey, Membership, Organization, User
 from app.models.enums import WRITE_ROLES
 
 CSRF_HEADER = "x-cloudguard-csrf"
@@ -105,6 +106,21 @@ class RateLimiter:
 
 
 login_limiter = RateLimiter()
+ingest_limiter = RateLimiter()
+
+
+def get_api_key(request: Request, db: Session = Depends(get_db)) -> ApiKey:
+    """Authenticates CI/CLI requests by organization API key (Authorization: Bearer cg_...)."""
+    auth_header = request.headers.get("authorization", "")
+    key = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+    if not key.startswith(API_KEY_PREFIX):
+        raise _unauthorized()
+    api_key = repo.get_api_key_by_hash(db, hash_api_key(key))
+    if api_key is None or api_key.revoked_at is not None:
+        raise _unauthorized()
+    ingest_limiter.check(f"key:{api_key.id}", limit=30)
+    api_key.last_used_at = datetime.now(UTC)
+    return api_key
 
 
 def client_ip(request: Request) -> str:

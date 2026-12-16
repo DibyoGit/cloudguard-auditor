@@ -24,7 +24,11 @@ export default function ProjectsPage() {
     const form = new FormData(formEl);
     setError(null);
     try {
-      await post<Project>("/projects", { name: form.get("name"), description: form.get("description") || null });
+      await post<Project>("/projects", {
+        name: form.get("name"),
+        description: form.get("description") || null,
+        client_name: form.get("client_name") || null,
+      });
       formEl.reset();
       setCreating(false);
       await load();
@@ -48,6 +52,10 @@ export default function ProjectsPage() {
               <label className="label" htmlFor="name">Name</label>
               <input id="name" name="name" required maxLength={200} className="input" placeholder="payments-service" />
             </div>
+            <div className="min-w-48 flex-1">
+              <label className="label" htmlFor="client_name">Client</label>
+              <input id="client_name" name="client_name" maxLength={200} className="input" placeholder="Shown on white-label reports" />
+            </div>
             <div className="min-w-72 flex-[2]">
               <label className="label" htmlFor="description">Description</label>
               <input id="description" name="description" maxLength={2000} className="input" placeholder="Optional" />
@@ -65,6 +73,7 @@ export default function ProjectsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-semibold">{p.name}</h2>
+                  {p.client_name && <p className="text-xs text-ink-2">Client: {p.client_name}</p>}
                   <p className="mt-1 line-clamp-2 text-sm text-ink-2">{p.description || "No description"}</p>
                 </div>
                 <ScoreBadge score={p.latest_score} />

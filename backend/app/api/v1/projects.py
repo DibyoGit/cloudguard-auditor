@@ -50,7 +50,7 @@ def create_project(body: ProjectCreate, auth: AuthContext = Depends(require_writ
     name = body.name.strip()
     if repo.get_project_by_name(db, auth.org_id, name):
         raise HTTPException(status.HTTP_409_CONFLICT, "A project with this name already exists")
-    project = Project(organization_id=auth.org_id, name=name, description=body.description)
+    project = Project(organization_id=auth.org_id, name=name, description=body.description, client_name=body.client_name)
     db.add(project)
     db.commit()
     return _with_stats(db, [project])[0]
@@ -74,6 +74,8 @@ def update_project(
         project.name = name
     if body.description is not None:
         project.description = body.description
+    if body.client_name is not None:
+        project.client_name = body.client_name.strip() or None
     db.commit()
     return _with_stats(db, [project])[0]
 

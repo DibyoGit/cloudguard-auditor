@@ -28,6 +28,19 @@ organizations the user already belongs to.
 | GET | `/scans/{id}/corrected` | Full corrected Dockerfiles and Kubernetes manifests |
 | GET | `/scans/{id}/report` | PDF audit report |
 | GET | `/dashboard` | Organization posture, trend, top issues, usage |
+| GET/POST | `/api-keys` | List / create organization API keys (the key is returned once) |
+| DELETE | `/api-keys/{id}` | Revoke an API key |
+| GET/PUT | `/branding` | White-label report name and colour (Professional and Consultancy plans) |
+| GET/PUT/DELETE | `/branding/logo` | Report logo: PNG or JPEG up to 500 KB, re-encoded as PNG |
+| POST | `/ingest/scans` | CLI results, authenticated with `Authorization: Bearer cg_...` (API key) → `201` with `dashboard_path` |
+
+### Ingestion
+
+API keys only authenticate `POST /ingest/scans`. They cannot read data. The body is the CLI's JSON document plus a
+`project` name, and the project is created on first use. The server does not trust the client's numbers:
+it re-validates every field, masks secrets, drops non-http(s) URLs, recomputes fingerprints and the score,
+and counts the upload against the monthly scan quota. Limits: 5,000 findings and 5,000 artifacts per upload,
+30 uploads per minute per key.
 
 Errors use FastAPI's `{"detail": "..."}`. Notable codes: `402` plan limit reached, `409` invalid state transition,
 `429` rate limited, `503` queue unavailable. Resources of another organization always return `404`.

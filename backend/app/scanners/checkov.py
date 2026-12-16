@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
-from app.core.config import get_settings
 from app.models.enums import ArtifactKind, Severity
 from app.scanners.base import NormalizedFinding, ScanContext, Scanner, ScannerUnavailable
 from app.scanners.normalizer import normalize_severity
@@ -70,7 +70,7 @@ class CheckovScanner(Scanner):
         if not binary:
             return None
         try:
-            return first_line(run_process([binary, "--version"], cwd=get_settings().storage_dir.resolve(), timeout=60).stdout) or None
+            return first_line(run_process([binary, "--version"], cwd=Path.cwd(), timeout=60).stdout) or None
         except Exception:  # noqa: BLE001
             return None
 

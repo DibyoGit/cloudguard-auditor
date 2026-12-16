@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 
 from app.core.config import get_settings
 from app.models.enums import ArtifactKind
@@ -26,7 +27,7 @@ class TrivyScanner(Scanner):
         if not binary:
             return None
         try:
-            res = run_process([binary, "--version"], cwd=get_settings().storage_dir.resolve(), timeout=30)
+            res = run_process([binary, "--version"], cwd=Path.cwd(), timeout=30)
             return first_line(res.stdout).replace("Version:", "").strip() or None
         except Exception:  # noqa: BLE001
             return None

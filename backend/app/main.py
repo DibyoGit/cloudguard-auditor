@@ -6,7 +6,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app import __version__
-from app.api.v1 import auth, dashboard, findings, projects, scans, uploads
+from app.api.v1 import auth, dashboard, findings, ingest, projects, scans, uploads
+from app.api.v1 import settings as settings_api
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db import engine
@@ -88,4 +89,6 @@ api.include_router(uploads.router)
 api.include_router(scans.router)
 api.include_router(findings.router)
 api.include_router(dashboard.router)
+api.include_router(settings_api.router)
+api.include_router(ingest.router)
 app.include_router(api)

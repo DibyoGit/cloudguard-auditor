@@ -57,3 +57,17 @@ ALLOWED_BARE_NAMES = {"dockerfile", "containerfile"}
 def is_allowed_filename(filename: str) -> bool:
     name = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
     return name in ALLOWED_BARE_NAMES or name.startswith("dockerfile.") or name.endswith(ALLOWED_EXTENSIONS)
+
+
+# Package manifests / lockfiles that `trivy fs` understands (CLI only: never uploaded).
+_DEPENDENCY_FILES = {
+    "requirements.txt", "pipfile.lock", "poetry.lock", "uv.lock", "pdm.lock",
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "npm-shrinkwrap.json",
+    "go.mod", "go.sum", "cargo.lock", "gemfile.lock", "composer.lock",
+    "pom.xml", "gradle.lockfile", "packages.lock.json", "mix.lock", "pubspec.lock",
+}
+
+
+def is_dependency_file(filename: str) -> bool:
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name in _DEPENDENCY_FILES or (name.startswith("requirements") and name.endswith(".txt"))

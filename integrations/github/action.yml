@@ -1,0 +1,71 @@
+name: CloudGuard scan
+description: >
+  Scan Dockerfiles, Kubernetes manifests, Terraform, CI pipelines and dependency lockfiles
+  with CloudGuard. Files are scanned on the runner; only findings are uploaded (optional).
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Directory to scan, relative to the workspace.
+    default: "."
+  fail-on:
+    description: Fail the job at this severity or above (critical, high, medium, low, none).
+    default: high
+  image:
+    description: Optional container image to scan for CVEs (e.g. the image built earlier in the job).
+    default: ""
+  sarif:
+    description: Path of a SARIF file to write, for github/codeql-action/upload-sarif.
+    default: cloudguard.sarif
+  pdf:
+    description: Optional path of a PDF report to write.
+    default: ""
+  upload:
+    description: Upload findings to the CloudGuard dashboard (needs api-key).
+    default: "false"
+  project:
+    description: Dashboard project name (default is the repository name).
+    default: ""
+  server:
+    description: CloudGuard server URL.
+    default: ""
+  api-key:
+    description: Organization API key (store it as a repository secret).
+    default: ""
+  version:
+    description: CLI image tag.
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: CloudGuard scan
+      shell: bash
+      env:
+        CLOUDGUARD_API_KEY: ${{ inputs.api-key }}
+        CLOUDGUARD_URL: ${{ inputs.server }}
+        IN_PATH: ${{ inputs.path }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
+        IN_IMAGE: ${{ inputs.image }}
+        IN_SARIF: ${{ inputs.sarif }}
+        IN_PDF: ${{ inputs.pdf }}
+        IN_UPLOAD: ${{ inputs.upload }}
+        IN_PROJECT: ${{ inputs.project }}
+        IN_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        args=(scan "$IN_PATH" --fail-on "$IN_FAIL_ON")
+        [ -n "$IN_SARIF" ] && args+=(--sarif "$IN_SARIF")
+        [ -n "$IN_PDF" ] && args+=(--pdf "$IN_PDF")
+        [ -n "$IN_PROJECT" ] && args+=(--project "$IN_PROJECT")
+        [ "$IN_UPLOAD" = "true" ] && args+=(--upload)
+        docker_args=(--rm -u "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE:/src" -w /src
+          -e CLOUDGUARD_API_KEY -e CLOUDGUARD_URL
+          -e GITHUB_REPOSITORY -e GITHUB_REF_NAME -e GITHUB_HEAD_REF -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_SERVER_URL)
+        if [ -n "$IN_IMAGE" ]; then
+          args+=(--image "$IN_IMAGE")
+          docker_args+=(-v /var/run/docker.sock:/var/run/docker.sock --group-add "$(stat -c %g /var/run/docker.sock)")
+        fi
+        docker run "${docker_args[@]}" "ghcr.io/dibyogit/cloudguard-cli:${IN_VERSION}" "${args[@]}"

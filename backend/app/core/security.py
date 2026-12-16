@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -54,3 +56,17 @@ def decode_access_token(token: str) -> uuid.UUID | None:
         return uuid.UUID(payload["sub"])
     except (ValueError, KeyError):
         return None
+
+
+API_KEY_PREFIX = "cg_"
+
+
+def generate_api_key() -> tuple[str, str, str]:
+    """Returns (key, display prefix, sha256 hash). Only the hash is stored; the key is shown once."""
+    key = API_KEY_PREFIX + secrets.token_urlsafe(32)
+    return key, key[:10], hash_api_key(key)
+
+
+def hash_api_key(key: str) -> str:
+    # API keys carry 256 bits of entropy, so a fast hash is appropriate (no brute force risk).
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()

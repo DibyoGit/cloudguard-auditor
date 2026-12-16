@@ -3,6 +3,9 @@ name = "cloudguard-auditor-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
 
+[project.scripts]
+cloudguard = "app.cli.main:main"
+
 [tool.ruff]
 line-length = 140
 target-version = "py312"

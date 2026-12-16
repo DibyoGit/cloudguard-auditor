@@ -1,0 +1,37 @@
+# CloudGuard scan for GitLab CI.
+#
+# include:
+#   - remote: https://raw.githubusercontent.com/DibyoGit/cloudguard-auditor/main/integrations/gitlab/cloudguard.gitlab-ci.yml
+#
+# Optional CI/CD variables (Settings > CI/CD > Variables, masked):
+#   CLOUDGUARD_API_KEY   organization API key; when set, findings are uploaded to the dashboard
+#   CLOUDGUARD_URL       CloudGuard server URL
+#   CLOUDGUARD_FAIL_ON   critical | high | medium | low | none   (default: high)
+#   CLOUDGUARD_PROJECT   dashboard project name (default: the GitLab project path)
+#
+# Source files are scanned inside the job; only findings are uploaded.
+
+cloudguard:
+  stage: test
+  image:
+    name: ghcr.io/dibyogit/cloudguard-cli:latest
+    entrypoint: [""]
+  variables:
+    CLOUDGUARD_FAIL_ON: high
+    GIT_DEPTH: "1"
+  script:
+    - |
+      set -eu
+      set -- --fail-on "$CLOUDGUARD_FAIL_ON" --json cloudguard.json --sarif cloudguard.sarif --pdf cloudguard-report.pdf
+      if [ -n "${CLOUDGUARD_API_KEY:-}" ]; then set -- "$@" --upload --project "${CLOUDGUARD_PROJECT:-$CI_PROJECT_PATH}"; fi
+      cloudguard scan . "$@"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - cloudguard.json
+      - cloudguard.sarif
+      - cloudguard-report.pdf
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

@@ -30,7 +30,14 @@ class ArtifactKind(StrEnum):
     KUBERNETES = "KUBERNETES"
     TERRAFORM = "TERRAFORM"
     GITLAB_CI = "GITLAB_CI"
+    DEPENDENCIES = "DEPENDENCIES"  # lockfiles / manifests scanned for vulnerable packages (CLI only)
+    CONTAINER_IMAGE = "CONTAINER_IMAGE"  # built images scanned for OS/package CVEs (CLI only)
     UNKNOWN = "UNKNOWN"
+
+
+class ScanSource(StrEnum):
+    UPLOAD = "UPLOAD"  # files uploaded through the web app and scanned by our worker
+    CLI = "CLI"  # scanned in the customer's environment; only findings were sent
 
 
 class Severity(StrEnum):

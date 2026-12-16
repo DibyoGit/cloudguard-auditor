@@ -18,7 +18,7 @@ os.environ.update(
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.api.deps import login_limiter  # noqa: E402
+from app.api.deps import ingest_limiter, login_limiter  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
@@ -31,6 +31,7 @@ def _db():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     login_limiter.reset()
+    ingest_limiter.reset()
     yield
 
 

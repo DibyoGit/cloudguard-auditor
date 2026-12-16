@@ -19,6 +19,18 @@ Browser ──► Next.js (frontend, :3000) ──/api/*──► FastAPI (api, 
                                        Finding normalizer ──► PostgreSQL
 ```
 
+### CLI and CI mode
+
+```
+CI job / laptop ──► cloudguard scan .  (same engine.py + scanners as the worker)
+                       ├─ JSON, SARIF, PDF, exit code for --fail-on
+                       └─ --upload ──► POST /api/v1/ingest/scans (API key) ──► PostgreSQL
+```
+
+The CLI runs the same `app.scanners.engine.run_scanners` as the worker, so a scan gives the same findings and
+score in both modes. In CLI mode, file contents stay in the customer's environment, and artifacts are stored
+without a `storage_key`.
+
 ## Layers
 
 | Layer | Code | Responsibility |

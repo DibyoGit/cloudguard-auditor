@@ -13,7 +13,7 @@ from app.models import Artifact, Finding, Report, Scan, ScannerRun
 from app.models.enums import ACTIVE_SCAN_STATUSES, ArtifactKind, ScanStatus
 from app.scanners.builtin import corrected_configuration
 from app.schemas import ComparisonOut, CorrectedFile, ScanDetail, ScanOut
-from app.services.report_pdf import build_report
+from app.services.report_pdf import Branding, build_report
 from app.services.scan_service import compare, scan_detail, scan_out, sort_findings
 from app.services.storage import get_storage
 
@@ -77,7 +77,10 @@ def corrected_files(scan_id: uuid.UUID, auth: AuthContext = Depends(get_auth), d
     storage = get_storage()
     out = []
     for a in scan.artifacts:
-        if a.kind in (ArtifactKind.DOCKERFILE, ArtifactKind.KUBERNETES):
+        if not a.storage_key:
+            fixed = None
+            note = "Scanned in your own environment by the CloudGuard CLI; the file was not uploaded."
+        elif a.kind in (ArtifactKind.DOCKERFILE, ArtifactKind.KUBERNETES):
             text = storage.read(a.storage_key).decode("utf-8-sig", errors="replace")
             fixed = corrected_configuration(a.kind, text)
             note = (
@@ -92,6 +95,15 @@ def corrected_files(scan_id: uuid.UUID, auth: AuthContext = Depends(get_auth), d
     return out
 
 
+def report_branding(org) -> Branding | None:
+    """White-label branding for plans that include it; otherwise reports carry CloudGuard branding."""
+    if not limits_for(org.plan).white_label or not (org.brand_name or org.brand_logo_key):
+        return None
+    storage = get_storage()
+    logo = storage.read(org.brand_logo_key) if org.brand_logo_key and storage.exists(org.brand_logo_key) else None
+    return Branding(name=org.brand_name or org.name, color=org.brand_color, logo=logo)
+
+
 @router.get("/{scan_id}/report")
 def download_report(scan_id: uuid.UUID, auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)):
     scan = get_owned_scan(db, auth, scan_id)
@@ -101,7 +113,15 @@ def download_report(scan_id: uuid.UUID, auth: AuthContext = Depends(get_auth), d
         raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "PDF reports are not included in your plan")
     project = repo.get_project(db, auth.org_id, scan.project_id)
     findings = sort_findings(repo.list_findings(db, scan.id))
-    pdf = build_report(scan=scan, project=project, organization=auth.organization, findings=findings, comparison=compare(db, scan))
+    pdf = build_report(
+        scan=scan,
+        project=project,
+        organization=auth.organization,
+        findings=findings,
+        comparison=compare(db, scan),
+        branding=report_branding(auth.organization),
+        client_name=project.client_name,
+    )
 
     storage = get_storage()
     report = repo.get_report(db, scan.id)

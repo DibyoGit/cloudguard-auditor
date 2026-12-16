@@ -13,7 +13,7 @@ import { FindingsPanel } from "@/components/findings/FindingsPanel";
 import { api, del, downloadReport, post } from "@/lib/api";
 import { CATEGORY_LABEL, formatBytes, formatDate } from "@/lib/format";
 import { useMe } from "@/lib/useMe";
-import type { Comparison, CorrectedFile, Finding, ScanDetail } from "@/types";
+import type { Comparison, CorrectedFile, Finding, Scan, ScanDetail } from "@/types";
 
 type Tab = "findings" | "corrected" | "comparison" | "scope";
 const ACTIVE = new Set(["PENDING", "QUEUED", "RUNNING"]);
@@ -89,6 +89,7 @@ export default function ScanPage() {
             <StatusBadge status={scan.status} />
             <span className="text-sm text-ink-2">{formatDate(scan.created_at)}</span>
           </div>
+          {scan.source === "CLI" && <SourceLine scan={scan} />}
           {scan.status === "COMPLETED" && <SeverityCountsRow counts={scan.severity_counts} />}
           {active && <p className="text-sm text-ink-2">Scanning your files. This page refreshes automatically.</p>}
           {scan.error_message && <ErrorBox message={scan.error_message} />}
@@ -221,12 +222,16 @@ export default function ScanPage() {
             <div className="grid gap-6 md:grid-cols-2">
               <div className="card p-4">
                 <h3 className="mb-2 font-semibold">Files</h3>
+                {scan.source === "CLI" && (
+                  <p className="mb-2 text-xs text-ink-2">Scanned in your environment by the CloudGuard CLI. File contents were not uploaded.</p>
+                )}
                 <ul className="divide-y divide-hair text-sm">
                   {scan.artifacts.map((a) => (
                     <li key={a.id} className="flex justify-between gap-2 py-2">
                       <span className="font-mono">{a.original_name}</span>
                       <span className="shrink-0 text-ink-2">
-                        {CATEGORY_LABEL[a.kind]} · {formatBytes(a.file_size)}
+                        {CATEGORY_LABEL[a.kind]}
+                        {a.file_size > 0 && ` · ${formatBytes(a.file_size)}`}
                       </span>
                     </li>
                   ))}
@@ -256,5 +261,21 @@ export default function ScanPage() {
         </>
       )}
     </>
+  );
+}
+
+function SourceLine({ scan }: { scan: Scan }) {
+  const ref = [scan.repository, scan.branch].filter(Boolean).join(" @ ");
+  return (
+    <p className="text-sm text-ink-2">
+      <span className="mr-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-ink">CLI</span>
+      {ref}
+      {scan.commit_sha && <span className="ml-2 font-mono text-xs">{scan.commit_sha.slice(0, 8)}</span>}
+      {scan.ci_url && (
+        <a href={scan.ci_url} target="_blank" rel="noopener noreferrer" className="ml-2 text-brand hover:underline">
+          Pipeline
+        </a>
+      )}
+    </p>
   );
 }

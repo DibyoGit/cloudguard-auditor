@@ -13,13 +13,14 @@ class PlanLimits:
     max_members: int | None
     pdf_reports: bool
     scan_history: bool
+    white_label: bool = False  # own logo, colour and name on PDF reports
 
 
 PLANS: dict[str, PlanLimits] = {
     Plan.FREE: PlanLimits("Free", 0, 5, 1, pdf_reports=True, scan_history=True),
     Plan.DEVELOPER: PlanLimits("Developer", 9, 50, 1, pdf_reports=True, scan_history=True),
-    Plan.PROFESSIONAL: PlanLimits("Professional", 29, 300, 5, pdf_reports=True, scan_history=True),
-    Plan.CONSULTANCY: PlanLimits("Consultancy", 79, None, 25, pdf_reports=True, scan_history=True),
+    Plan.PROFESSIONAL: PlanLimits("Professional", 29, 300, 5, pdf_reports=True, scan_history=True, white_label=True),
+    Plan.CONSULTANCY: PlanLimits("Consultancy", 79, None, 25, pdf_reports=True, scan_history=True, white_label=True),
 }
 
 
