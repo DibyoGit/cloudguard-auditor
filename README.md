@@ -6,6 +6,7 @@ pipeline with the **CloudGuard CLI** (files never leave your environment) or by 
 - **Docker**: root users, unpinned images, secrets in `ENV`/`ARG`, `curl | sh`, exposed SSH, and more. Mapped to the CIS Docker Benchmark.
 - **Kubernetes**: privileged pods, security contexts, capabilities, host namespaces, `hostPath`, RBAC wildcards, `cluster-admin`, probes, limits. Mapped to CIS Kubernetes section 5.
 - **Terraform (AWS)**: public S3, `0.0.0.0/0` admin ports, public or unencrypted RDS, IMDSv1, `*:*` IAM, hard-coded keys, CloudTrail and EKS settings.
+- **GitHub Actions**: poisoned pipeline execution (`pull_request_target` + PR checkout), script injection from PR titles and branch names, unpinned third-party actions, `write-all` tokens, self-hosted runners on public triggers, static cloud keys instead of OIDC, unprotected deployments.
 - **GitLab CI/CD**: secrets in pipelines, privileged Docker-in-Docker, unprotected deploy jobs, remote includes, secrets echoed to logs, missing security stages.
 - **Dependencies and images** (CLI): known CVEs in lockfiles (`package-lock.json`, `requirements.txt`, `go.sum`, ...) and container images, via Trivy.
 
@@ -21,6 +22,26 @@ Each scan produces:
 
 Scanning combines the **CloudGuard built-in rule engine**, which is always available, with **Trivy**, **Checkov** and **Semgrep** when they are installed on the worker.
 
+## Assessment profiles
+
+Every scan uses one profile. A profile selects file types and scanners, and frames the report for its readers.
+
+| Profile | Covers | For |
+|---|---|---|
+| `full` (default) | everything below | engineering and security leadership |
+| `cloud` | Terraform, Kubernetes, Dockerfiles, container images | cloud, platform and DevOps teams |
+| `app` | dependency CVEs, container images, Dockerfiles and Kubernetes workloads | product engineering teams |
+| `cicd` | GitHub Actions, GitLab CI, third-party actions, base images, lockfiles | DevOps and release engineering |
+
+Each report states what was covered and what was not. No profile covers live API testing or penetration testing.
+
+## Demo: fictional UAE property marketplace
+
+[samples/uae-marketplace/](samples/uae-marketplace/) describes "Dunes Properties", a made-up company. Its stack is AWS
+`me-central-1` Terraform, EKS, Go and Node.js APIs and GitHub Actions, provided as a `baseline/` (grade F) and a
+`remediated/` (grade A) version. The demo seed adds it as a client project of the "Falcon DevOps Consulting"
+organization: three CLI assessments over four weeks, with white-label branding.
+
 ## Scan in CI with the CLI
 
 ```bash
@@ -29,6 +50,9 @@ docker run --rm -v "$PWD:/src" ghcr.io/dibyogit/cloudguard-cli scan . --fail-on 
 
 # or from a checkout of this repository
 cd backend && python -m app.cli.main scan ../samples/insecure --json out.json --sarif out.sarif
+
+# one profile only
+python -m app.cli.main scan ../samples/uae-marketplace/baseline --profile cicd
 ```
 
 GitLab CI and GitHub Actions templates are in [integrations/](integrations/), and the CLI reference is in
@@ -59,7 +83,7 @@ docker-compose.yml  Postgres, Redis, migrations, API, worker, frontend
 powershell -ExecutionPolicy Bypass -File infrastructure\scripts\demo.ps1          # add -Reset to start fresh
 ```
 
-This seeds the organization "Acme Fintech (demo)". It contains the project `payments-api`, whose score improves from 0 to 52 to 100 across three scans, and `platform-infra` (Terraform and CI). It then starts the app at http://localhost:3000. Sign in with **demo@example.com / DemoPassw0rd!**.
+This seeds the consultancy organization "Falcon DevOps Consulting (demo)" with three client projects. `payments-api` improves from 0 to 52 to 100 across three uploaded scans. `platform-infra` covers Terraform and CI. `dunes-properties-platform` is the fictional UAE marketplace, assessed three times with the CLI (0, 43, 100) and reported with white-label branding. Re-running the script on an existing demo database adds any missing demo projects. It then starts the app at http://localhost:3000. Sign in with **demo@example.com / DemoPassw0rd!**.
 
 ## Quick start with Docker (full stack, including all scanners)
 

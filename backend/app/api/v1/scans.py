@@ -121,6 +121,7 @@ def download_report(scan_id: uuid.UUID, auth: AuthContext = Depends(get_auth), d
         comparison=compare(db, scan),
         branding=report_branding(auth.organization),
         client_name=project.client_name,
+        profile=scan.profile,
     )
 
     storage = get_storage()

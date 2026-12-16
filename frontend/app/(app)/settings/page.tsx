@@ -13,10 +13,12 @@ const GITLAB_SNIPPET = `include:
 
 # Settings > CI/CD > Variables (masked):
 #   CLOUDGUARD_API_KEY = <your API key>
-#   CLOUDGUARD_URL     = <this server's URL>`;
+#   CLOUDGUARD_URL     = <this server's URL>
+#   CLOUDGUARD_PROFILE = full | cloud | app | cicd   (optional)`;
 
 const GITHUB_SNIPPET = `- uses: DibyoGit/cloudguard-auditor/integrations/github@main
   with:
+    profile: full          # full | cloud | app | cicd
     fail-on: high
     upload: "true"
     server: \${{ vars.CLOUDGUARD_URL }}

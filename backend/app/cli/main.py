@@ -31,6 +31,7 @@ from app.models.enums import SEVERITY_ORDER, SEVERITY_RANK, ArtifactKind, Severi
 from app.scanners.base import ScanContext, ScanFile
 from app.scanners.detect import detect_kind, is_allowed_filename, is_dependency_file
 from app.scanners.engine import RunResult, run_scanners, unique_findings
+from app.scanners.profiles import DEFAULT_PROFILE, PROFILES, get_profile
 from app.scanners.registry import ALL_SCANNER_NAMES, enabled_scanners
 from app.services.scoring import ScoreInput, compute_score, grade
 
@@ -239,6 +240,7 @@ def write_pdf(doc: dict, path: Path, project_name: str) -> None:
         organization=SimpleNamespace(name=doc["source"].get("repository") or project_name),
         findings=findings,
         comparison=None,
+        profile=doc.get("profile"),
     )
     path.write_bytes(pdf)
 
@@ -293,7 +295,11 @@ def build_parser() -> argparse.ArgumentParser:
     scan = sub.add_parser("scan", help="scan a directory (and optionally container images)")
     scan.add_argument("path", nargs="?", default=".", help="directory to scan (default: current directory)")
     scan.add_argument("--image", action="append", default=[], help="container image to scan for CVEs (repeatable)")
-    scan.add_argument("--scanners", default=",".join(ALL_SCANNER_NAMES), help=f"comma list from: {', '.join(ALL_SCANNER_NAMES)}")
+    scan.add_argument(
+        "--profile", choices=list(PROFILES), default=DEFAULT_PROFILE,
+        help="assessment profile: full, cloud (IaC, images), app (dependencies, images), cicd (pipelines, supply chain)",
+    )
+    scan.add_argument("--scanners", help=f"comma list from: {', '.join(ALL_SCANNER_NAMES)} (default: the profile's scanners)")
     scan.add_argument("--no-dependencies", action="store_true", help="skip lockfile vulnerability scanning")
     scan.add_argument("--fail-on", choices=[*FAIL_LEVELS, "none"], default="none", help="exit 1 if a finding at this severity or above exists")
     scan.add_argument("--json", dest="json_out", type=Path, help="write the full result document as JSON")
@@ -321,22 +327,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {root} is not a directory", file=sys.stderr)
         return 2
 
-    names = [n.strip() for n in args.scanners.split(",") if n.strip()]
+    profile = get_profile(args.profile)
+    names = [n.strip() for n in args.scanners.split(",") if n.strip()] if args.scanners else list(profile.scanners)
     unknown = set(names) - set(ALL_SCANNER_NAMES)
     if unknown:
         print(f"error: unknown scanner(s): {', '.join(sorted(unknown))}", file=sys.stderr)
         return 2
 
-    files = collect_files(root, include_dependencies=not args.no_dependencies)
+    files = [f for f in collect_files(root, include_dependencies=not args.no_dependencies) if f.kind in profile.kinds]
     if not files and not args.image:
-        print("No Dockerfiles, Kubernetes manifests, Terraform, GitLab CI files or lockfiles found.", file=sys.stderr)
+        print(f"Nothing to scan for the '{profile.key}' profile in {root}.", file=sys.stderr)
         return 2
 
     ctx = ScanContext(workdir=root, files=files, timeout_seconds=args.timeout, images=list(args.image))
-    print(f"Scanning {len(files)} files" + (f" and {len(args.image)} image(s)" if args.image else "") + f" in {root} ...", file=sys.stderr)
+    print(f"{profile.name} assessment: ", end="", file=sys.stderr)
+    print(f"scanning {len(files)} files" + (f" and {len(args.image)} image(s)" if args.image else "") + f" in {root} ...", file=sys.stderr)
     results = run_scanners(ctx, enabled_scanners(names))
     source = source_metadata(root, args)
     doc = build_document(files, list(args.image), results, source, include_evidence=not args.no_evidence)
+    doc["profile"] = profile.key
 
     print_summary(doc, args.limit)
     if args.json_out:

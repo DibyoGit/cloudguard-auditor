@@ -1,4 +1,4 @@
-import type { Category, Severity } from "@/types";
+import type { Category, Profile, Severity } from "@/types";
 
 export const SEVERITIES: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
@@ -16,6 +16,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   KUBERNETES: "Kubernetes",
   TERRAFORM: "Terraform",
   GITLAB_CI: "GitLab CI/CD",
+  GITHUB_ACTIONS: "GitHub Actions",
   DEPENDENCIES: "Dependencies",
   CONTAINER_IMAGE: "Container image",
   UNKNOWN: "Other",
@@ -38,3 +39,11 @@ export function scoreColor(score: number | null | undefined): string {
   if (score >= 50) return "text-[#a15c00]";
   return "text-[#b42318]";
 }
+
+// Mirrors backend/app/scanners/profiles.py
+export const PROFILES: Record<Profile, { name: string; summary: string }> = {
+  full: { name: "Full DevSecOps", summary: "Everything: infrastructure, pipelines, dependencies and images." },
+  cloud: { name: "Cloud & Infrastructure", summary: "Terraform, Kubernetes, Dockerfiles and container images." },
+  app: { name: "Application & API", summary: "Dependency CVEs, images, and how the app is packaged and run." },
+  cicd: { name: "CI/CD & Supply Chain", summary: "GitHub Actions, GitLab CI, third-party actions and build inputs." },
+};

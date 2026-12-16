@@ -18,6 +18,7 @@ _FRAMEWORKS = {
     ArtifactKind.KUBERNETES: "kubernetes",
     ArtifactKind.DOCKERFILE: "dockerfile",
     ArtifactKind.GITLAB_CI: "gitlab_ci",
+    ArtifactKind.GITHUB_ACTIONS: "github_actions",
 }
 
 # Open-source Checkov does not report severities (they come from the commercial platform),

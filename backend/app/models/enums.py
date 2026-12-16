@@ -21,6 +21,7 @@ class ScanType(StrEnum):
     KUBERNETES = "KUBERNETES"
     TERRAFORM = "TERRAFORM"
     GITLAB_CI = "GITLAB_CI"
+    GITHUB_ACTIONS = "GITHUB_ACTIONS"
 
 
 class ArtifactKind(StrEnum):
@@ -30,6 +31,7 @@ class ArtifactKind(StrEnum):
     KUBERNETES = "KUBERNETES"
     TERRAFORM = "TERRAFORM"
     GITLAB_CI = "GITLAB_CI"
+    GITHUB_ACTIONS = "GITHUB_ACTIONS"
     DEPENDENCIES = "DEPENDENCIES"  # lockfiles / manifests scanned for vulnerable packages (CLI only)
     CONTAINER_IMAGE = "CONTAINER_IMAGE"  # built images scanned for OS/package CVEs (CLI only)
     UNKNOWN = "UNKNOWN"

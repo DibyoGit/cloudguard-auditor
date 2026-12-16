@@ -79,3 +79,14 @@ findings triaged as *accepted risk*, *false positive* or *resolved* are excluded
 
 Implement `Scanner` (`app/scanners/base.py`): `supported_kinds`, `is_available()`, `version()`, `run(ctx)` returning
 `NormalizedFinding`s, then register it in `app/scanners/registry.py` and add its name to `ENABLED_SCANNERS`.
+Add its name to the profiles that should run it in `app/scanners/profiles.py`.
+
+## Assessment profiles
+
+`app/scanners/profiles.py` defines `full`, `cloud`, `app` and `cicd`. A profile selects:
+
+- the artifact kinds that are scanned (other uploaded files are kept but not assessed),
+- the scanners that run (intersected with `ENABLED_SCANNERS` on the worker),
+- the report title, audience and the "covered / not covered" statements in the PDF scope section.
+
+The worker, the CLI (`--profile`) and the ingestion API all store the profile on the scan.

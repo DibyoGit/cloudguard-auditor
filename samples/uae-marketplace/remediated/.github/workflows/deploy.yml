@@ -1,0 +1,38 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: production   # required reviewers + main-only deployment rule
+    permissions:
+      contents: read
+      id-token: write          # OIDC: short-lived AWS credentials, no stored keys
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v4.0.2
+        with:
+          role-to-assume: arn:aws:iam::111122223333:role/dunes-github-deploy
+          aws-region: me-central-1
+      - name: Build image
+        run: docker build -t "$ECR_REPO:${GITHUB_SHA::12}" services/listings-api
+        env:
+          ECR_REPO: 111122223333.dkr.ecr.me-central-1.amazonaws.com/listings-api
+      - name: Scan image before pushing (trivy image)
+        uses: DibyoGit/cloudguard-auditor/integrations/github@7056d21a0c1e3b2a4f5d6e7f8a9b0c1d2e3f4a5b # pinned
+        with:
+          profile: cicd
+          image: 111122223333.dkr.ecr.me-central-1.amazonaws.com/listings-api:${{ github.sha }}
+          fail-on: critical
+      - name: Push and deploy
+        env:
+          ECR_REPO: 111122223333.dkr.ecr.me-central-1.amazonaws.com/listings-api
+        run: |
+          docker push "$ECR_REPO:${GITHUB_SHA::12}"
+          kubectl -n listings set image deployment/listings-api listings-api="$ECR_REPO:${GITHUB_SHA::12}"

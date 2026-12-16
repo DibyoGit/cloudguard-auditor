@@ -20,12 +20,13 @@ Trivy vulnerability database.
 ```
 cloudguard scan [PATH] [options]
 
+  --profile {full,cloud,app,cicd}             assessment profile (default full); sets file types, scanners and report framing
   --fail-on {critical,high,medium,low,none}   exit 1 when a finding at this severity or above exists (default none)
   --json FILE        full result document (schema below)
   --sarif FILE       SARIF 2.1.0, e.g. for GitHub code scanning
   --pdf FILE         PDF report
   --image IMAGE      also scan a container image for CVEs (repeatable)
-  --scanners LIST    comma list from: builtin, checkov, trivy, semgrep, trivy-vuln
+  --scanners LIST    comma list from: builtin, checkov, trivy, semgrep, trivy-vuln (default: the profile's scanners)
   --no-dependencies  do not scan lockfiles for CVEs
   --no-evidence      leave evidence out of the JSON/upload
   --limit N          findings printed to the console (default 25)
@@ -41,7 +42,7 @@ completed.
 
 ## What is scanned
 
-Dockerfiles, Kubernetes manifests, Terraform, `.gitlab-ci.yml`, and dependency lockfiles. The CLI skips
+Dockerfiles, Kubernetes manifests, Terraform, GitHub Actions workflows, `.gitlab-ci.yml`, and dependency lockfiles, limited to the kinds in the chosen profile. The CLI skips
 `node_modules`, `vendor`, `.terraform`, virtual environments, build output and hidden directories other than
 `.github` and `.gitlab`. It also skips files over 5 MB and symbolic links.
 
@@ -60,6 +61,7 @@ upload results. Revoke it from the same page.
 ```json
 {
   "schema_version": 1,
+  "profile": "full",
   "tool": "cloudguard-cli/0.1.0",
   "generated_at": "2026-12-16T10:00:00+00:00",
   "source": {"repository": "acme/payments", "branch": "main", "commit": "…", "ci_url": "https://…"},

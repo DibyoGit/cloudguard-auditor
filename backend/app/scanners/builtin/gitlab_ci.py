@@ -23,12 +23,22 @@ _TLS_OFF = re.compile(r"(curl\b[^;&|]*\s(-k|--insecure)\b)|(--no-check-certifica
 _ECHO_SECRET = re.compile(r"(?i)\b(echo|printf|cat\s*<<)[^\n]*\$\{?[A-Z0-9_]*(TOKEN|PASSWORD|SECRET|KEY|PASS)[A-Z0-9_]*\}?")
 _CLI_PASSWORD = re.compile(r"(?i)docker\s+login\b[^\n]*\s(-p|--password)[\s=]")
 _SECURITY_TEMPLATES = {
-    "SAST": re.compile(r"(?i)(SAST|semgrep|sonar|bandit)"),
-    "Secret Detection": re.compile(r"(?i)(Secret-Detection|gitleaks|trufflehog|detect-secrets)"),
-    "Dependency Scanning": re.compile(r"(?i)(Dependency-Scanning|pip-audit|npm\s+audit|snyk|osv-scanner|trivy\s+fs)"),
+    "SAST": re.compile(r"(?i)(SAST|semgrep|sonar|bandit|codeql)"),
+    "Secret Detection": re.compile(r"(?i)(Secret-Detection|gitleaks|trufflehog|detect-secrets|cloudguard)"),
+    "Dependency Scanning": re.compile(r"(?i)(Dependency-Scanning|pip-audit|npm\s+audit|snyk|osv-scanner|trivy\s+fs|dependabot|cloudguard)"),
     "Container Scanning": re.compile(r"(?i)(Container-Scanning|trivy\s+image|grype)"),
-    "IaC Scanning": re.compile(r"(?i)(SAST-IaC|checkov|tfsec|trivy\s+config|kics)"),
+    "IaC Scanning": re.compile(r"(?i)(SAST-IaC|checkov|tfsec|trivy\s+config|kics|cloudguard)"),
 }
+
+
+def prints_secret(script: str, *patterns: re.Pattern) -> bool:
+    """echo/printf of a secret that goes to the log. Piping it to another command (e.g. --password-stdin) is fine."""
+    for line in script.splitlines():
+        for pattern in patterns:
+            m = pattern.search(line)
+            if m and "|" not in line[m.end():]:
+                return True
+    return False
 
 
 def _f(file, rule_id, severity, title, *, line, description, remediation, resource=None, fix=None, ref=None, evidence=None):
@@ -186,7 +196,7 @@ def scan_gitlab_ci(file: ScanFile) -> list[NormalizedFinding]:
                         evidence=script[:300],
                     )
                 )
-            if _ECHO_SECRET.search(script):
+            if prints_secret(script, _ECHO_SECRET):
                 findings.append(
                     _f(
                         file, "CG-CI-007", Severity.HIGH, "Secret variable may be printed to the job log", line=sline, resource=scope,

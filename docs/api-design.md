@@ -17,7 +17,7 @@ organizations the user already belongs to.
 | GET/POST | `/projects` | List / create projects |
 | GET/PATCH | `/projects/{id}` | Read / rename project |
 | GET | `/projects/{id}/scans` | Scan history of a project |
-| POST | `/scans` | Multipart upload: `project_id`, `scan_type` (AUTO\|DOCKERFILE\|KUBERNETES\|TERRAFORM\|GITLAB_CI), `files[]` → `202` |
+| POST | `/scans` | Multipart upload: `project_id`, `profile` (full\|cloud\|app\|cicd), `scan_type` (AUTO\|DOCKERFILE\|KUBERNETES\|TERRAFORM\|GITLAB_CI\|GITHUB_ACTIONS), `files[]` → `202` |
 | GET | `/scans` | List scans (`project_id`, `limit`, `offset`) |
 | GET | `/scans/{id}` | Scan detail: status, score, counts, artifacts, scanner runs |
 | POST | `/scans/{id}/cancel` | Cancel a queued/running scan |

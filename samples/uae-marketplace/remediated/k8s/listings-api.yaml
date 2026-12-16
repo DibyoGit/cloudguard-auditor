@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: listings-api
+  namespace: listings
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: listings-api
+  template:
+    metadata:
+      labels:
+        app: listings-api
+    spec:
+      serviceAccountName: listings-api
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: listings-api
+          image: 111122223333.dkr.ecr.me-central-1.amazonaws.com/listings-api:2.8.1
+          ports:
+            - containerPort: 8080
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: listings-db
+                  key: url
+            - name: MAPS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: listings-maps
+                  key: api-key
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: listings-api
+  namespace: listings
+spec:
+  type: ClusterIP
+  selector:
+    app: listings-api
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: listings-api
+  namespace: listings
+automountServiceAccountToken: false

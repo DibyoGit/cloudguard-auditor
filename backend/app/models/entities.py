@@ -121,6 +121,7 @@ class Scan(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_message: Mapped[str | None] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String(20), nullable=False, default=ScanSource.UPLOAD, server_default="UPLOAD")
+    profile: Mapped[str] = mapped_column(String(20), nullable=False, default="full", server_default="full")
     repository: Mapped[str | None] = mapped_column(String(300))
     branch: Mapped[str | None] = mapped_column(String(200))
     commit_sha: Mapped[str | None] = mapped_column(String(64))
