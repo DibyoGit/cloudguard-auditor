@@ -27,6 +27,7 @@ from reportlab.platypus import (
 
 from app.models import Finding, Organization, Project, Scan
 from app.models.enums import SEVERITY_ORDER
+from app.scanners.profiles import get_profile
 from app.schemas import ComparisonOut
 from app.services.scoring import grade
 
@@ -42,6 +43,7 @@ CATEGORY_LABELS = {
     "KUBERNETES": "Kubernetes",
     "TERRAFORM": "Terraform",
     "GITLAB_CI": "GitLab CI/CD",
+    "GITHUB_ACTIONS": "GitHub Actions",
     "DEPENDENCIES": "Dependencies",
     "CONTAINER_IMAGE": "Container image",
     "UNKNOWN": "Other",
@@ -68,8 +70,9 @@ def _styles():
     }
 
 
-def _p(text: str | None, style) -> Paragraph:
-    return Paragraph(escape(text or "").replace("\n", "<br/>"), style)
+def _p(text: str | None, style, escape_text: bool = True) -> Paragraph:
+    body = escape(text or "") if escape_text else (text or "")
+    return Paragraph(body.replace("\n", "<br/>"), style)
 
 
 def _score_color(score: int | None):
@@ -120,9 +123,11 @@ def build_report(
     comparison: ComparisonOut | None,
     branding: Branding | None = None,
     client_name: str | None = None,
+    profile: str | None = None,
 ) -> bytes:
     """Objects are duck-typed: ORM rows (API) or simple namespaces (CLI) both work."""
     s = _styles()
+    prof = get_profile(profile or getattr(scan, "profile", None))
     if branding and branding.color:
         try:
             s["title"].textColor = colors.HexColor(branding.color)
@@ -132,7 +137,7 @@ def build_report(
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
         buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm,
-        title=f"Security assessment — {project.name}", author=author,
+        title=f"{prof.report_title} — {project.name}", author=author,
     )
     story: list = []
     generated = datetime.now(UTC).strftime("%d %b %Y %H:%M UTC")
@@ -143,7 +148,7 @@ def build_report(
             story += [_logo_flowable(branding.logo), Spacer(1, 8)]
         except Exception:  # noqa: BLE001, S110 - a broken logo must never break the report
             pass
-    story.append(_p("Infrastructure Security Assessment", s["title"]))
+    story.append(_p(prof.report_title, s["title"]))
     if branding:
         who = f"Prepared for {client_name or organization.name} by {branding.name}"
     else:
@@ -220,14 +225,26 @@ def build_report(
 
     # --- scope ----------------------------------------------------------------------
     story.append(_p("Scope", s["h2"]))
+    story.append(_p(f"Assessment profile: {prof.name}. Intended for: {prof.audience}.", s["body"]))
+    story.append(Spacer(1, 4))
+    story.append(_p("<b>Covered</b>", s["body"], escape_text=False))
+    story += [_p(f"• {item}", s["body"]) for item in prof.covers]
+    story.append(Spacer(1, 4))
+    story.append(_p("<b>Not covered by this assessment</b>", s["body"], escape_text=False))
+    story += [_p(f"• {item}", s["body"]) for item in prof.not_covered]
+    story.append(Spacer(1, 8))
+    in_scope = [a for a in scan.artifacts if a.kind in prof.kinds]
     scope_rows = [["File", "Type", "SHA-256"]] + [
-        [_p(a.original_name, s["body"]), CATEGORY_LABELS.get(a.kind, a.kind), _p(a.sha256[:16] + "…", s["small"])]
-        for a in scan.artifacts
+        [_p(a.original_name, s["body"]), CATEGORY_LABELS.get(a.kind, a.kind), _p((a.sha256[:16] + "…") if a.sha256 else "—", s["small"])]
+        for a in in_scope
     ]
     st = Table(scope_rows, colWidths=[85 * mm, 35 * mm, 54 * mm])
     st.setStyle(TableStyle([("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5), ("TEXTCOLOR", (0, 0), (-1, 0), MUTED),
                             ("LINEBELOW", (0, 0), (-1, 0), 0.5, RULE), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
     story += [st, Spacer(1, 6)]
+    excluded = len(scan.artifacts) - len(in_scope)
+    if excluded:
+        story.append(_p(f"{excluded} supplied file(s) are outside the {prof.name} profile and were not assessed.", s["small"]))
     engines = ", ".join(
         f"{r.scanner_name}{' ' + r.scanner_version if r.scanner_version else ''} ({r.status.lower()})" for r in scan.scanner_runs
     )

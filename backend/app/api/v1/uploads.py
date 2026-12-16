@@ -21,6 +21,7 @@ router = APIRouter(tags=["scans"])
 async def upload_and_scan(
     project_id: uuid.UUID = Form(...),
     scan_type: ScanType = Form(ScanType.AUTO),
+    profile: str = Form("full", pattern=r"^(full|cloud|app|cicd)$"),
     files: list[UploadFile] = File(...),
     auth: AuthContext = Depends(require_writer),
     db: Session = Depends(get_db),
@@ -43,6 +44,6 @@ async def upload_and_scan(
     except UploadError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
 
-    scan = create_scan(db, org=auth.organization, user=auth.user, project=project, scan_type=scan_type, files=validated)
+    scan = create_scan(db, org=auth.organization, user=auth.user, project=project, scan_type=scan_type, files=validated, profile=profile)
     db.refresh(scan)
     return scan_detail(db, scan)

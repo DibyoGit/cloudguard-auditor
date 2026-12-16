@@ -25,6 +25,7 @@ from app.models import Artifact, Finding, Scan, ScannerRun
 from app.models.enums import ArtifactKind, ScannerRunStatus, ScanStatus, Severity
 from app.scanners.base import NormalizedFinding, ScanContext, ScanFile
 from app.scanners.engine import RunResult, run_scanners, unique_findings
+from app.scanners.profiles import get_profile
 from app.scanners.registry import enabled_scanners
 from app.services.scoring import compute_score
 from app.services.storage import get_storage
@@ -106,9 +107,11 @@ def _execute(db, scan: Scan) -> None:
 
     with tempfile.TemporaryDirectory(prefix="cloudguard-scan-") as tmp:
         workdir = Path(tmp)
-        files = _materialize([a for a in artifacts if a.kind != ArtifactKind.UNKNOWN], workdir)
+        profile = get_profile(scan.profile)
+        files = _materialize([a for a in artifacts if a.kind in profile.kinds], workdir)
         ctx = ScanContext(workdir=workdir, files=files, timeout_seconds=settings.scanner_timeout_seconds)
-        results = run_scanners(ctx, enabled_scanners(), on_start=_row, on_finish=_row)
+        names = [n for n in settings.enabled_scanners if n in profile.scanners]
+        results = run_scanners(ctx, enabled_scanners(names), on_start=_row, on_finish=_row)
 
     findings = [finding_row(scan.id, run_rows[id(result)].id, nf, fp) for result, nf, fp in unique_findings(results)]
     db.add_all(findings)

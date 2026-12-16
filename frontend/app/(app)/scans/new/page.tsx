@@ -6,7 +6,8 @@ import { ErrorBox, PageHeader, Spinner } from "@/components/common/Feedback";
 import { UploadDropzone } from "@/components/scans/UploadDropzone";
 import { api, post } from "@/lib/api";
 import { useMe } from "@/lib/useMe";
-import type { Project, ScanDetail } from "@/types";
+import { PROFILES } from "@/lib/format";
+import type { Profile, Project, ScanDetail } from "@/types";
 
 const TYPES = [
   { value: "AUTO", label: "Detect automatically (recommended)" },
@@ -14,6 +15,7 @@ const TYPES = [
   { value: "KUBERNETES", label: "Kubernetes" },
   { value: "TERRAFORM", label: "Terraform" },
   { value: "GITLAB_CI", label: "GitLab CI/CD" },
+  { value: "GITHUB_ACTIONS", label: "GitHub Actions" },
 ];
 
 function NewScanForm() {
@@ -23,6 +25,7 @@ function NewScanForm() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [projectId, setProjectId] = useState("");
   const [scanType, setScanType] = useState("AUTO");
+  const [profile, setProfile] = useState<Profile>("full");
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,6 +44,7 @@ function NewScanForm() {
     const body = new FormData();
     body.set("project_id", projectId);
     body.set("scan_type", scanType);
+    body.set("profile", profile);
     files.forEach((f) => body.append("files", f, f.name));
     setBusy(true);
     setError(null);
@@ -64,6 +68,21 @@ function NewScanForm() {
       {exhausted && (
         <ErrorBox message={`You have used all ${usage.scans_limit} scans included in the ${usage.plan_name} plan this month.`} />
       )}
+      <fieldset>
+        <legend className="label">Assessment profile</legend>
+        <div className="grid gap-2 md:grid-cols-4">
+          {(Object.keys(PROFILES) as Profile[]).map((key) => (
+            <label
+              key={key}
+              className={`card cursor-pointer p-3 text-sm ${profile === key ? "border-brand ring-1 ring-brand" : "hover:border-brand/40"}`}
+            >
+              <input type="radio" name="profile" value={key} checked={profile === key} onChange={() => setProfile(key)} className="sr-only" />
+              <span className="block font-medium">{PROFILES[key].name}</span>
+              <span className="mt-1 block text-xs text-ink-2">{PROFILES[key].summary}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <label className="label" htmlFor="project">Project</label>
@@ -74,7 +93,7 @@ function NewScanForm() {
           </select>
         </div>
         <div>
-          <label className="label" htmlFor="type">Assessment type</label>
+          <label className="label" htmlFor="type">File type</label>
           <select id="type" className="input" value={scanType} onChange={(e) => setScanType(e.target.value)}>
             {TYPES.map((t) => (
               <option key={t.value} value={t.value}>{t.label}</option>

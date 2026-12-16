@@ -129,6 +129,7 @@ class ScanOut(BaseModel):
     completed_at: datetime | None
     error_message: str | None
     source: str = "UPLOAD"
+    profile: str = "full"
     repository: str | None = None
     branch: str | None = None
     commit_sha: str | None = None
@@ -284,6 +285,7 @@ class IngestFinding(BaseModel):
 
 class IngestRequest(BaseModel):
     schema_version: int = Field(ge=1, le=1)
+    profile: str = Field(default="full", pattern=r"^(full|cloud|app|cicd)$")
     tool: str | None = Field(default=None, max_length=100)
     project: str = Field(min_length=1, max_length=200)
     source: IngestSource = Field(default_factory=IngestSource)

@@ -1,9 +1,11 @@
+export type Profile = "full" | "cloud" | "app" | "cicd";
 export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 export type Category =
   | "DOCKERFILE"
   | "KUBERNETES"
   | "TERRAFORM"
   | "GITLAB_CI"
+  | "GITHUB_ACTIONS"
   | "DEPENDENCIES"
   | "CONTAINER_IMAGE"
   | "UNKNOWN";
@@ -56,6 +58,7 @@ export interface Scan {
   completed_at: string | null;
   error_message: string | null;
   source: "UPLOAD" | "CLI";
+  profile: Profile;
   repository: string | null;
   branch: string | null;
   commit_sha: string | null;

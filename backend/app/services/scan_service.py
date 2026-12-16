@@ -52,7 +52,9 @@ def check_quota(db: Session, org) -> None:
         )
 
 
-def create_scan(db: Session, *, org, user, project: Project, scan_type: ScanType, files: list[ValidatedFile]) -> Scan:
+def create_scan(
+    db: Session, *, org, user, project: Project, scan_type: ScanType, files: list[ValidatedFile], profile: str = "full"
+) -> Scan:
     check_quota(db, org)
     storage = get_storage()
     scan = Scan(
@@ -60,6 +62,7 @@ def create_scan(db: Session, *, org, user, project: Project, scan_type: ScanType
         project_id=project.id,
         created_by_id=user.id,
         scan_type=scan_type,
+        profile=profile,
         status=ScanStatus.QUEUED,
     )
     db.add(scan)
@@ -113,6 +116,7 @@ def scan_out(scan: Scan, project_name: str | None = None) -> ScanOut:
         completed_at=scan.completed_at,
         error_message=scan.error_message,
         source=scan.source or "UPLOAD",
+        profile=scan.profile or "full",
         repository=scan.repository,
         branch=scan.branch,
         commit_sha=scan.commit_sha,

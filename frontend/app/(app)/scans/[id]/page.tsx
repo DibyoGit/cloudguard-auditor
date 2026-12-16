@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { FindingCard } from "@/components/findings/FindingCard";
 import { FindingsPanel } from "@/components/findings/FindingsPanel";
 import { api, del, downloadReport, post } from "@/lib/api";
-import { CATEGORY_LABEL, formatBytes, formatDate } from "@/lib/format";
+import { CATEGORY_LABEL, PROFILES, formatBytes, formatDate } from "@/lib/format";
 import { useMe } from "@/lib/useMe";
 import type { Comparison, CorrectedFile, Finding, Scan, ScanDetail } from "@/types";
 
@@ -88,6 +88,7 @@ export default function ScanPage() {
           <div className="flex items-center gap-3">
             <StatusBadge status={scan.status} />
             <span className="text-sm text-ink-2">{formatDate(scan.created_at)}</span>
+            <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-ink-2">{PROFILES[scan.profile]?.name ?? scan.profile}</span>
           </div>
           {scan.source === "CLI" && <SourceLine scan={scan} />}
           {scan.status === "COMPLETED" && <SeverityCountsRow counts={scan.severity_counts} />}
