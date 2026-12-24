@@ -1,4 +1,4 @@
-import type { Category, Severity } from "@/types";
+import type { Category, Module, Profile, Severity } from "@/types";
 
 export const SEVERITIES: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
@@ -16,6 +16,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   KUBERNETES: "Kubernetes",
   TERRAFORM: "Terraform",
   GITLAB_CI: "GitLab CI/CD",
+  GITHUB_ACTIONS: "GitHub Actions",
   DEPENDENCIES: "Dependencies",
   CONTAINER_IMAGE: "Container image",
   UNKNOWN: "Other",
@@ -37,4 +38,37 @@ export function scoreColor(score: number | null | undefined): string {
   if (score >= 75) return "text-[#006c10]";
   if (score >= 50) return "text-[#a15c00]";
   return "text-[#b42318]";
+}
+
+// Mirrors backend/app/scanners/profiles.py
+export const PROFILES: Record<Profile, { name: string; summary: string }> = {
+  full: { name: "Full DevSecOps", summary: "Everything: infrastructure, pipelines, dependencies and images." },
+  cloud: { name: "Cloud & Infrastructure", summary: "Terraform, Kubernetes, Dockerfiles and container images." },
+  app: { name: "Application & API", summary: "Dependency CVEs, images, and how the app is packaged and run." },
+  cicd: { name: "CI/CD & Supply Chain", summary: "GitHub Actions, GitLab CI, third-party actions and build inputs." },
+};
+
+export const MODULE_LABEL: Record<Module, string> = {
+  cspm: "Cloud security",
+  devsecops: "DevSecOps",
+  compliance: "SOC 2 readiness",
+  finops: "FinOps",
+  cloudops: "CloudOps",
+};
+
+export function formatMoney(n: number | null | undefined, digits = 0): string {
+  if (n == null) return "—";
+  return n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: digits });
+}
+
+export function formatDay(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+// Human label for snake/upper case enum values: "PARTIALLY_COMPLIANT" -> "Partially compliant"
+export function humanize(v: string | null | undefined): string {
+  if (!v) return "—";
+  const s = v.replace(/_/g, " ").toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

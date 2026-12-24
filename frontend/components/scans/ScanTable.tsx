@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ScoreBadge } from "@/components/common/ScoreBadge";
 import { SeverityCountsRow } from "@/components/common/SeverityBadge";
 import { StatusBadge } from "@/components/common/StatusBadge";
-import { formatDate } from "@/lib/format";
+import { MODULE_LABEL, formatDate } from "@/lib/format";
 import type { Scan } from "@/types";
 
 export function ScanTable({ scans, showProject = true }: { scans: Scan[]; showProject?: boolean }) {
@@ -12,7 +12,7 @@ export function ScanTable({ scans, showProject = true }: { scans: Scan[]; showPr
         <thead className="border-b border-hair text-left text-ink-2">
           <tr>
             <th className="px-4 py-2.5 font-medium">Scan</th>
-            {showProject && <th className="px-4 py-2.5 font-medium">Project</th>}
+            {showProject && <th className="px-4 py-2.5 font-medium">Scope</th>}
             <th className="px-4 py-2.5 font-medium">Status</th>
             <th className="px-4 py-2.5 font-medium">Score</th>
             <th className="px-4 py-2.5 font-medium">Findings</th>
@@ -30,8 +30,18 @@ export function ScanTable({ scans, showProject = true }: { scans: Scan[]; showPr
                     CLI{s.branch ? ` · ${s.branch}` : ""}
                   </span>
                 )}
+                {(s.source === "DEMO" || s.source === "COLLECTOR" || s.source === "AWS_API" || s.source === "GCP_API") && (
+                  <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-ink-2">
+                    {s.source === "DEMO" ? "Demo data" : s.source === "COLLECTOR" ? "Collector" : s.source === "GCP_API" ? "GCP API" : "AWS API"}
+                  </span>
+                )}
               </td>
-              {showProject && <td className="px-4 py-3">{s.project_name ?? "—"}</td>}
+              {showProject && (
+                <td className="px-4 py-3">
+                  <div>{s.project_name ?? "—"}</div>
+                  {s.module && <div className="text-xs text-ink-2">{MODULE_LABEL[s.module]}</div>}
+                </td>
+              )}
               <td className="px-4 py-3">
                 <StatusBadge status={s.status} />
               </td>

@@ -7,6 +7,9 @@ branding:
   color: blue
 
 inputs:
+  profile:
+    description: Assessment profile - full, cloud, app or cicd.
+    default: full
   path:
     description: Directory to scan, relative to the workspace.
     default: "."
@@ -47,6 +50,7 @@ runs:
         CLOUDGUARD_API_KEY: ${{ inputs.api-key }}
         CLOUDGUARD_URL: ${{ inputs.server }}
         IN_PATH: ${{ inputs.path }}
+        IN_PROFILE: ${{ inputs.profile }}
         IN_FAIL_ON: ${{ inputs.fail-on }}
         IN_IMAGE: ${{ inputs.image }}
         IN_SARIF: ${{ inputs.sarif }}
@@ -56,7 +60,7 @@ runs:
         IN_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
-        args=(scan "$IN_PATH" --fail-on "$IN_FAIL_ON")
+        args=(scan "$IN_PATH" --profile "$IN_PROFILE" --fail-on "$IN_FAIL_ON")
         [ -n "$IN_SARIF" ] && args+=(--sarif "$IN_SARIF")
         [ -n "$IN_PDF" ] && args+=(--pdf "$IN_PDF")
         [ -n "$IN_PROJECT" ] && args+=(--project "$IN_PROJECT")

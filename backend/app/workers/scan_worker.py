@@ -20,13 +20,14 @@ from sqlalchemy import delete, select
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.db import SessionLocal
+from app.db import system_session
 from app.models import Artifact, Finding, Scan, ScannerRun
-from app.models.enums import ArtifactKind, ScannerRunStatus, ScanStatus, Severity
+from app.models.enums import ArtifactKind, ScannerRunStatus, ScanStatus
 from app.scanners.base import NormalizedFinding, ScanContext, ScanFile
 from app.scanners.engine import RunResult, run_scanners, unique_findings
+from app.scanners.profiles import get_profile
 from app.scanners.registry import enabled_scanners
-from app.services.scoring import compute_score
+from app.services.pipeline import apply_counts, finalize, finding_from
 from app.services.storage import get_storage
 
 log = logging.getLogger("cloudguard.worker")
@@ -54,7 +55,7 @@ def _materialize(artifacts: list[Artifact], workdir: Path) -> list[ScanFile]:
 def run_scan_job(scan_id: str) -> str:
     configure_logging()
     sid = uuid.UUID(scan_id)
-    with SessionLocal() as db:
+    with system_session() as db:
         scan = db.get(Scan, sid)
         if scan is None:
             log.warning("scan %s not found", scan_id)
@@ -106,52 +107,33 @@ def _execute(db, scan: Scan) -> None:
 
     with tempfile.TemporaryDirectory(prefix="cloudguard-scan-") as tmp:
         workdir = Path(tmp)
-        files = _materialize([a for a in artifacts if a.kind != ArtifactKind.UNKNOWN], workdir)
+        profile = get_profile(scan.profile)
+        files = _materialize([a for a in artifacts if a.kind in profile.kinds], workdir)
         ctx = ScanContext(workdir=workdir, files=files, timeout_seconds=settings.scanner_timeout_seconds)
-        results = run_scanners(ctx, enabled_scanners(), on_start=_row, on_finish=_row)
+        names = [n for n in settings.enabled_scanners if n in profile.scanners]
+        results = run_scanners(ctx, enabled_scanners(names), on_start=_row, on_finish=_row)
 
-    findings = [finding_row(scan.id, run_rows[id(result)].id, nf, fp) for result, nf, fp in unique_findings(results)]
-    db.add_all(findings)
+    findings = [finding_from(scan, nf, fp, run_rows[id(result)].id) for result, nf, fp in unique_findings(results)]
 
     if not any(r.status == ScannerRunStatus.COMPLETED for r in results):
         scan.status = ScanStatus.FAILED
         scan.error_message = "No scanner completed successfully."
+        db.add_all(findings)
+        apply_counts(scan, findings)
     else:
         scan.status = ScanStatus.COMPLETED
-        scan.security_score = compute_score(findings)
-    apply_counts(scan, findings)
+        scan.completed_at = _now()
+        finalize(db, scan, findings)
     scan.completed_at = _now()
     db.commit()
     log.info("scan %s %s: %d findings, score %s", scan.id, scan.status, len(findings), scan.security_score)
 
 
 def finding_row(scan_id: uuid.UUID, scanner_run_id: uuid.UUID | None, nf: NormalizedFinding, fp: str) -> Finding:
+    """Backwards-compatible helper (tests, seed). New code uses app.services.pipeline.finding_from."""
     return Finding(
-        scan_id=scan_id,
-        scanner_run_id=scanner_run_id,
-        rule_id=nf.rule_id,
-        scanner=nf.scanner,
-        category=nf.category,
-        severity=nf.severity,
-        title=nf.title,
-        description=nf.description,
-        resource=nf.resource,
-        file_path=nf.file_path,
-        line_number=nf.line_number,
-        remediation=nf.remediation,
-        evidence=nf.evidence,
-        fix_snippet=nf.fix_snippet,
-        compliance=", ".join(nf.compliance)[:300] or None,
-        reference_url=nf.reference_url,
-        fingerprint=fp,
+        scan_id=scan_id, scanner_run_id=scanner_run_id, rule_id=nf.rule_id, scanner=nf.scanner, category=nf.category,
+        severity=nf.severity, title=nf.title, description=nf.description, resource=nf.resource, file_path=nf.file_path,
+        line_number=nf.line_number, remediation=nf.remediation, evidence=nf.evidence, fix_snippet=nf.fix_snippet,
+        compliance=", ".join(nf.compliance)[:300] or None, reference_url=nf.reference_url, fingerprint=fp,
     )
-
-
-def apply_counts(scan: Scan, findings) -> None:
-    counts = {s: sum(1 for f in findings if f.severity == s) for s in Severity}
-    scan.total_findings = len(findings)
-    scan.critical_count = counts[Severity.CRITICAL]
-    scan.high_count = counts[Severity.HIGH]
-    scan.medium_count = counts[Severity.MEDIUM]
-    scan.low_count = counts[Severity.LOW]
-    scan.info_count = counts[Severity.INFO]

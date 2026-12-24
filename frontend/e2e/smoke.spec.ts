@@ -36,6 +36,6 @@ test("register, upload configuration files, review findings and download the rep
   await expect(page.getByText("USER app").first()).toBeVisible();
 
   await page.goto("/dashboard");
-  await expect(page.getByText("Security overview")).toBeVisible();
+  await expect(page.getByText("Security posture")).toBeVisible();
   await page.screenshot({ path: "test-results/dashboard.png", fullPage: true });
 });

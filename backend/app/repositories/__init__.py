@@ -51,9 +51,14 @@ def get_project_by_name(db: Session, org_id: uuid.UUID, name: str) -> Project | 
 
 # --- scans -------------------------------------------------------------------
 def list_scans(
-    db: Session, org_id: uuid.UUID, project_id: uuid.UUID | None = None, limit: int = 50, offset: int = 0
+    db: Session, org_id: uuid.UUID, project_id: uuid.UUID | None = None, limit: int = 50, offset: int = 0,
+    module: str | None = None, account_id: uuid.UUID | None = None,
 ) -> list[Scan]:
     stmt = select(Scan).where(Scan.organization_id == org_id)
+    if module:
+        stmt = stmt.where(Scan.module == module)
+    if account_id:
+        stmt = stmt.where(Scan.account_id == account_id)
     if project_id:
         stmt = stmt.where(Scan.project_id == project_id)
     return list(db.scalars(stmt.order_by(Scan.created_at.desc()).limit(limit).offset(offset)))
@@ -68,7 +73,10 @@ def previous_completed_scan(db: Session, scan: Scan) -> Scan | None:
         select(Scan)
         .where(
             Scan.organization_id == scan.organization_id,
-            Scan.project_id == scan.project_id,
+            (Scan.account_id == scan.account_id) & (Scan.scan_type == scan.scan_type)
+            if scan.account_id
+            else (Scan.project_id == scan.project_id) & Scan.account_id.is_(None),
+            Scan.module == scan.module,
             Scan.status == ScanStatus.COMPLETED,
             Scan.created_at < scan.created_at,
             Scan.id != scan.id,

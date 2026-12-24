@@ -14,6 +14,19 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: cloudguard_test
+          POSTGRES_USER: cloudguard
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cloudguard" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # migrations + row-level security tests (tests/test_postgres_rls.py) run against a real PostgreSQL
+      TEST_POSTGRES_URL: postgresql+psycopg://cloudguard:ci-only-password@localhost:5432/cloudguard_test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -24,7 +37,13 @@ jobs:
       - run: pip install -r requirements-dev.txt pip-audit
       - run: ruff check app tests
       - run: pytest -q
-      - run: pip-audit -r requirements.txt
+      - name: Migrations match the models (PostgreSQL)
+        run: alembic upgrade head && alembic check && alembic downgrade 0003 && alembic upgrade head
+        env:
+          DATABASE_URL: ${{ env.TEST_POSTGRES_URL }}
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow ImageMath INT32_MIN / -1 crash; no fixed release yet.
+      # Not reachable: CloudGuard never uses ImageMath and only decodes PNG/JPEG logos. Remove once Pillow ships a fix.
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   frontend:
     runs-on: ubuntu-latest

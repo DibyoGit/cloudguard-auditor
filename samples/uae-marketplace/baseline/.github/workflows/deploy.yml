@@ -1,0 +1,29 @@
+name: Deploy production
+
+on:
+  push:
+    branches: [main]
+
+env:
+  SLACK_WEBHOOK_TOKEN: dunes-deploy-notify-EXAMPLE-7f2c
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: me-central-1
+      - name: Debug credentials
+        run: echo "Deploying with key ${{ secrets.AWS_ACCESS_KEY_ID }}"
+      - name: Install tools
+        run: curl -sSL https://get.example.com/kubectl-helper.sh | bash
+      - name: Build and push images
+        run: |
+          docker build -t dunesproperties/listings-api:latest services/listings-api
+          docker push dunesproperties/listings-api:latest
+      - name: Deploy
+        run: kubectl apply -f k8s/

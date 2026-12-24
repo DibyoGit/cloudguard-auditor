@@ -3,3 +3,4 @@ pytest>=8.3
 httpx>=0.28
 ruff>=0.8
 pypdf>=5.0
+moto[iam,s3,ec2,sts]>=5.0

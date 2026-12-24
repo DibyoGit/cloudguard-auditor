@@ -19,13 +19,13 @@ router = APIRouter(tags=["dashboard"])
 def dashboard(auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)):
     org_id = auth.org_id
     projects = {p.id: p.name for p in repo.list_projects(db, org_id)}
-    scan_count = db.scalar(select(func.count()).select_from(Scan).where(Scan.organization_id == org_id)) or 0
+    scan_count = db.scalar(select(func.count()).select_from(Scan).where(Scan.organization_id == org_id, Scan.module == "devsecops")) or 0
 
     # latest completed scan per project = current posture
     completed = list(
         db.scalars(
             select(Scan)
-            .where(Scan.organization_id == org_id, Scan.status == ScanStatus.COMPLETED)
+            .where(Scan.organization_id == org_id, Scan.status == ScanStatus.COMPLETED, Scan.module == "devsecops")
             .order_by(Scan.created_at.desc())
             .limit(500)
         )
@@ -54,7 +54,7 @@ def dashboard(auth: AuthContext = Depends(get_auth), db: Session = Depends(get_d
         TrendPoint(scan_id=s.id, created_at=s.created_at, score=s.security_score, project_name=projects.get(s.project_id))
         for s in reversed(completed[:30])
     ]
-    recent = [scan_out(s, projects.get(s.project_id)) for s in repo.list_scans(db, org_id, limit=8)]
+    recent = [scan_out(s, projects.get(s.project_id)) for s in repo.list_scans(db, org_id, limit=8, module="devsecops")]
     top_rules = [
         {"rule_id": rid, "severity": sev, "title": titles.get(rid, rid), "count": n}
         for (rid, sev), n in rule_counter.most_common(8)
