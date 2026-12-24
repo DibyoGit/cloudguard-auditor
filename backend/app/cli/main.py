@@ -31,6 +31,7 @@ from app.models.enums import SEVERITY_ORDER, SEVERITY_RANK, ArtifactKind, Severi
 from app.scanners.base import ScanContext, ScanFile
 from app.scanners.detect import detect_kind, is_allowed_filename, is_dependency_file
 from app.scanners.engine import RunResult, run_scanners, unique_findings
+from app.scanners.profiles import DEFAULT_PROFILE, PROFILES, get_profile
 from app.scanners.registry import ALL_SCANNER_NAMES, enabled_scanners
 from app.services.scoring import ScoreInput, compute_score, grade
 
@@ -239,6 +240,7 @@ def write_pdf(doc: dict, path: Path, project_name: str) -> None:
         organization=SimpleNamespace(name=doc["source"].get("repository") or project_name),
         findings=findings,
         comparison=None,
+        profile=doc.get("profile"),
     )
     path.write_bytes(pdf)
 
@@ -293,7 +295,11 @@ def build_parser() -> argparse.ArgumentParser:
     scan = sub.add_parser("scan", help="scan a directory (and optionally container images)")
     scan.add_argument("path", nargs="?", default=".", help="directory to scan (default: current directory)")
     scan.add_argument("--image", action="append", default=[], help="container image to scan for CVEs (repeatable)")
-    scan.add_argument("--scanners", default=",".join(ALL_SCANNER_NAMES), help=f"comma list from: {', '.join(ALL_SCANNER_NAMES)}")
+    scan.add_argument(
+        "--profile", choices=list(PROFILES), default=DEFAULT_PROFILE,
+        help="assessment profile: full, cloud (IaC, images), app (dependencies, images), cicd (pipelines, supply chain)",
+    )
+    scan.add_argument("--scanners", help=f"comma list from: {', '.join(ALL_SCANNER_NAMES)} (default: the profile's scanners)")
     scan.add_argument("--no-dependencies", action="store_true", help="skip lockfile vulnerability scanning")
     scan.add_argument("--fail-on", choices=[*FAIL_LEVELS, "none"], default="none", help="exit 1 if a finding at this severity or above exists")
     scan.add_argument("--json", dest="json_out", type=Path, help="write the full result document as JSON")
@@ -308,7 +314,72 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--repository", help="override detected repository name")
     scan.add_argument("--branch", help="override detected branch")
     scan.add_argument("--commit", help="override detected commit SHA")
+
+    collect = sub.add_parser("collect", help="collect a read-only configuration snapshot (AWS, Kubernetes, Terraform drift)")
+    collect.add_argument("target", choices=["aws", "gcp", "k8s", "terraform"])
+    collect.add_argument("--account", default=os.environ.get("CLOUDGUARD_ACCOUNT"),
+                         help="account / cluster name as registered in CloudGuard (env CLOUDGUARD_ACCOUNT)")
+    collect.add_argument("--profile", help="aws: named AWS profile (default: standard credential chain)")
+    collect.add_argument("--region", action="append", default=[], help="aws: region to assess (repeatable)")
+    collect.add_argument("--no-costs", action="store_true", help="aws: skip Cost Explorer (FinOps)")
+    collect.add_argument("--project", help="gcp: project id to assess (Application Default Credentials)")
+    collect.add_argument("--no-scc", action="store_true", help="gcp: do not read Security Command Center findings")
+    collect.add_argument("--context", help="k8s: kubeconfig context (default: current)")
+    collect.add_argument("--no-helm", action="store_true", help="k8s: do not list Helm releases")
+    collect.add_argument("--plan", help="terraform: plan file from `terraform plan -refresh-only -out=FILE`")
+    collect.add_argument("--plan-json", help="terraform: output of `terraform show -json FILE`")
+    collect.add_argument("--workspace", help="terraform: workspace / stack name")
+    collect.add_argument("--output", type=Path, help="write the snapshot to a file (review it before uploading)")
+    collect.add_argument("--upload", action="store_true", help="send the snapshot to CloudGuard (needs CLOUDGUARD_API_KEY)")
+    collect.add_argument("--server", default=os.environ.get("CLOUDGUARD_URL", "http://localhost:8000"), help="dashboard URL (env CLOUDGUARD_URL)")
     return parser
+
+
+def run_collect(args: argparse.Namespace) -> int:
+    from app.cli import collectors
+
+    kind = {"aws": "aws", "gcp": "gcp", "k8s": "kubernetes", "terraform": "terraform"}[args.target]
+    try:
+        if args.target == "aws":
+            snapshot = collectors.collect_aws(args.profile, args.region, include_costs=not args.no_costs)
+            errors = snapshot.get("errors") or []
+            print(f"AWS account {snapshot.get('account_id')}: collected with {len(errors)} permission/API error(s)", file=sys.stderr)
+        elif args.target == "gcp":
+            snapshot = collectors.collect_gcp(args.project or "", include_scc=not args.no_scc)
+            errors = snapshot.get("errors") or []
+            print(f"GCP project {snapshot['project']['id']}: collected with {len(errors)} permission/API error(s)", file=sys.stderr)
+            for e in errors[:10]:
+                print(f"  not assessed: {e['service']} ({e['error']})", file=sys.stderr)
+        elif args.target == "k8s":
+            snapshot = collectors.collect_k8s(args.context, include_helm=not args.no_helm)
+            print(f"cluster {snapshot['cluster']['name']}: {len(snapshot['nodes'])} nodes, {len(snapshot['pods'])} pods", file=sys.stderr)
+        else:
+            snapshot = collectors.collect_terraform(args.plan, args.plan_json, args.workspace)
+            print(f"terraform: {len(snapshot['drift'])} drifted, {len(snapshot['changes'])} pending change(s)", file=sys.stderr)
+    except collectors.CollectorError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.output:
+        args.output.write_text(json.dumps(snapshot, indent=2, default=str), encoding="utf-8")
+        print(f"snapshot written to {args.output}", file=sys.stderr)
+    if args.upload:
+        api_key = os.environ.get("CLOUDGUARD_API_KEY")
+        if not api_key or not args.account:
+            print("error: set CLOUDGUARD_API_KEY and --account to upload", file=sys.stderr)
+            return 2
+        try:
+            resp = collectors.upload_snapshot(args.server, api_key, kind, args.account, snapshot, TOOL)
+        except urllib.error.HTTPError as exc:
+            print(f"error: upload failed ({exc.code}): {exc.read().decode('utf-8', errors='replace')[:300]}", file=sys.stderr)
+            return 2
+        except (urllib.error.URLError, TimeoutError) as exc:
+            print(f"error: could not reach {args.server}: {exc}", file=sys.stderr)
+            return 2
+        for a in resp.get("assessments", []):
+            print(f"{a['module']}: score {a['score']}, {a['findings']} finding(s)", file=sys.stderr)
+    elif not args.output:
+        json.dump(snapshot, sys.stdout, indent=2, default=str)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -316,27 +387,32 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure") and (stream.encoding or "").lower() not in ("utf-8", "utf8"):
             stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
+    if args.command == "collect":
+        return run_collect(args)
     root = Path(args.path).resolve()
     if not root.is_dir():
         print(f"error: {root} is not a directory", file=sys.stderr)
         return 2
 
-    names = [n.strip() for n in args.scanners.split(",") if n.strip()]
+    profile = get_profile(args.profile)
+    names = [n.strip() for n in args.scanners.split(",") if n.strip()] if args.scanners else list(profile.scanners)
     unknown = set(names) - set(ALL_SCANNER_NAMES)
     if unknown:
         print(f"error: unknown scanner(s): {', '.join(sorted(unknown))}", file=sys.stderr)
         return 2
 
-    files = collect_files(root, include_dependencies=not args.no_dependencies)
+    files = [f for f in collect_files(root, include_dependencies=not args.no_dependencies) if f.kind in profile.kinds]
     if not files and not args.image:
-        print("No Dockerfiles, Kubernetes manifests, Terraform, GitLab CI files or lockfiles found.", file=sys.stderr)
+        print(f"Nothing to scan for the '{profile.key}' profile in {root}.", file=sys.stderr)
         return 2
 
     ctx = ScanContext(workdir=root, files=files, timeout_seconds=args.timeout, images=list(args.image))
-    print(f"Scanning {len(files)} files" + (f" and {len(args.image)} image(s)" if args.image else "") + f" in {root} ...", file=sys.stderr)
+    print(f"{profile.name} assessment: ", end="", file=sys.stderr)
+    print(f"scanning {len(files)} files" + (f" and {len(args.image)} image(s)" if args.image else "") + f" in {root} ...", file=sys.stderr)
     results = run_scanners(ctx, enabled_scanners(names))
     source = source_metadata(root, args)
     doc = build_document(files, list(args.image), results, source, include_evidence=not args.no_evidence)
+    doc["profile"] = profile.key
 
     print_summary(doc, args.limit)
     if args.json_out:

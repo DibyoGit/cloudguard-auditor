@@ -12,13 +12,17 @@ os.environ.update(
         "QUEUE_MODE": "eager",
         "ENABLED_SCANNERS": '["builtin"]',
         "LOGIN_RATE_LIMIT_PER_MINUTE": "1000",
+        "API_RATE_LIMIT_PER_MINUTE": "100000",
+        "SCHEDULER_MODE": "off",
+        "AWS_PLATFORM_ACCOUNT_ID": "444455556666",
     }
 )
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.api.deps import ingest_limiter, login_limiter  # noqa: E402
+from app.api.deps import api_limiter, ingest_limiter, login_limiter  # noqa: E402
+from app.core.plans import invalidate_cache  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
@@ -32,6 +36,8 @@ def _db():
     Base.metadata.create_all(engine)
     login_limiter.reset()
     ingest_limiter.reset()
+    api_limiter.reset()
+    invalidate_cache()
     yield
 
 
@@ -58,3 +64,16 @@ def auth(client):
 def pytest_sessionfinish(session, exitstatus):
     engine.dispose()
     shutil.rmtree(_TMP, ignore_errors=True)
+
+
+def set_org(email: str = "owner@example.com", **fields) -> None:
+    """Directly adjust the organization of a user (package, demo flag ...) for a test."""
+    from app.db import system_session
+    from app.models import Membership, User
+
+    with system_session() as db:
+        user = db.query(User).filter(User.email == email).one()
+        org = db.query(Membership).filter(Membership.user_id == user.id).first().organization
+        for k, v in fields.items():
+            setattr(org, k, v)
+        db.commit()

@@ -18,6 +18,13 @@ def _yaml_docs(text: str) -> list:
         return []
 
 
+def _is_github_workflow(doc) -> bool:
+    # PyYAML (YAML 1.1) parses the bare key `on` as the boolean True.
+    if not isinstance(doc, dict) or not isinstance(doc.get("jobs"), dict) or not ("on" in doc or True in doc):
+        return False
+    return any(isinstance(j, dict) and ("runs-on" in j or "uses" in j or "steps" in j) for j in doc["jobs"].values())
+
+
 def detect_kind(filename: str, text: str) -> ArtifactKind:
     name = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
 
@@ -28,8 +35,14 @@ def detect_kind(filename: str, text: str) -> ArtifactKind:
     if name in {".gitlab-ci.yml", ".gitlab-ci.yaml"} or name.endswith(".gitlab-ci.yml"):
         return ArtifactKind.GITLAB_CI
 
+    path = filename.replace("\\", "/").lower()
+    if "/.github/workflows/" in f"/{path}" and name.endswith((".yml", ".yaml")):
+        return ArtifactKind.GITHUB_ACTIONS
+
     if name.endswith((".yml", ".yaml", ".json")):
         docs = _yaml_docs(text)
+        if any(_is_github_workflow(d) for d in docs):
+            return ArtifactKind.GITHUB_ACTIONS
         if any(isinstance(d, dict) and "apiVersion" in d and "kind" in d for d in docs):
             return ArtifactKind.KUBERNETES
         for d in docs:

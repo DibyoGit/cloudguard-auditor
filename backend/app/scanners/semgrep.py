@@ -20,7 +20,7 @@ RULES_FILE = Path(__file__).parent / "rules" / "semgrep" / "cloudguard.yml"
 class SemgrepScanner(Scanner):
     name = "semgrep"
     supported_kinds = frozenset(
-        {ArtifactKind.DOCKERFILE, ArtifactKind.KUBERNETES, ArtifactKind.TERRAFORM, ArtifactKind.GITLAB_CI}
+        {ArtifactKind.DOCKERFILE, ArtifactKind.KUBERNETES, ArtifactKind.TERRAFORM, ArtifactKind.GITLAB_CI, ArtifactKind.GITHUB_ACTIONS}
     )
 
     def is_available(self) -> bool:

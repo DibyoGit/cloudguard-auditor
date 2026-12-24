@@ -131,7 +131,8 @@ def normalize_logo(data: bytes) -> bytes:
 
     Image.MAX_IMAGE_PIXELS = MAX_LOGO_PIXELS
     try:
-        with Image.open(io.BytesIO(data)) as img:
+        # Only the PNG and JPEG decoders may run on uploaded bytes (no TIFF or other plugins).
+        with Image.open(io.BytesIO(data), formats=["PNG", "JPEG"]) as img:
             if img.format not in ("PNG", "JPEG"):
                 raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The logo must be a PNG or JPEG image")
             img.load()

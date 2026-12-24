@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { FindingCard } from "@/components/findings/FindingCard";
 import { FindingsPanel } from "@/components/findings/FindingsPanel";
 import { api, del, downloadReport, post } from "@/lib/api";
-import { CATEGORY_LABEL, formatBytes, formatDate } from "@/lib/format";
+import { CATEGORY_LABEL, PROFILES, formatBytes, formatDate } from "@/lib/format";
 import { useMe } from "@/lib/useMe";
 import type { Comparison, CorrectedFile, Finding, Scan, ScanDetail } from "@/types";
 
@@ -80,7 +80,10 @@ export default function ScanPage() {
   return (
     <>
       <div className="mb-2 text-sm text-ink-2">
-        <Link href={`/projects/${scan.project_id}`} className="hover:underline">{scan.project_name}</Link> / Scan
+        <Link href={scan.account_id ? `/cloud/accounts/${scan.account_id}` : `/projects/${scan.project_id}`} className="hover:underline">
+          {scan.project_name ?? "Account"}
+        </Link>{" "}
+        / {scan.account_id ? "Assessment" : "Scan"}
       </div>
       <div className="card mb-6 flex flex-wrap items-center gap-6 p-6">
         <ScoreBadge score={scan.security_score} grade={scan.grade} size="lg" />
@@ -88,6 +91,7 @@ export default function ScanPage() {
           <div className="flex items-center gap-3">
             <StatusBadge status={scan.status} />
             <span className="text-sm text-ink-2">{formatDate(scan.created_at)}</span>
+            <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-ink-2">{PROFILES[scan.profile]?.name ?? scan.profile}</span>
           </div>
           {scan.source === "CLI" && <SourceLine scan={scan} />}
           {scan.status === "COMPLETED" && <SeverityCountsRow counts={scan.severity_counts} />}
@@ -111,7 +115,7 @@ export default function ScanPage() {
               onClick={async () => {
                 if (!confirm("Delete this scan, its files and findings permanently?")) return;
                 await del(`/scans/${id}`);
-                router.push(`/projects/${scan.project_id}`);
+                router.push(scan.account_id ? `/cloud/accounts/${scan.account_id}` : `/projects/${scan.project_id}`);
               }}
             >
               Delete

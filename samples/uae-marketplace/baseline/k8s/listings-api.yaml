@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: listings-api
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: listings-api
+  template:
+    metadata:
+      labels:
+        app: listings-api
+    spec:
+      containers:
+        - name: listings-api
+          image: dunesproperties/listings-api:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: DATABASE_URL
+              value: postgres://dunes_admin:Dunes2024!@dunes-listings-prod.me-central-1.rds.amazonaws.com:5432/listings
+            - name: MAPS_API_KEY
+              value: dunes-maps-key-0f3c9a7e51b24d8e
+          securityContext:
+            privileged: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: listings-api
+  namespace: default
+spec:
+  type: LoadBalancer
+  selector:
+    app: listings-api
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: listings-api-admin
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: default
+roleRef:
+  kind: ClusterRole
+  name: cluster-admin
+  apiGroup: rbac.authorization.k8s.io

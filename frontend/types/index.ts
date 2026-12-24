@@ -1,9 +1,11 @@
+export type Profile = "full" | "cloud" | "app" | "cicd";
 export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
 export type Category =
   | "DOCKERFILE"
   | "KUBERNETES"
   | "TERRAFORM"
   | "GITLAB_CI"
+  | "GITHUB_ACTIONS"
   | "DEPENDENCIES"
   | "CONTAINER_IMAGE"
   | "UNKNOWN";
@@ -21,13 +23,36 @@ export interface PlanUsage {
   white_label: boolean;
 }
 
+export type Module = "cspm" | "devsecops" | "compliance" | "finops" | "cloudops";
+export type Role = "OWNER" | "ADMIN" | "MEMBER" | "VIEWER";
+
+export interface Membership {
+  organization_id: string;
+  organization_name: string;
+  role: Role;
+  plan: string;
+}
+
+export interface Package {
+  code: string;
+  name: string;
+  limits: Record<string, number | null>;
+  features: Record<string, unknown>;
+}
+
 export interface Me {
   id: string;
   email: string;
   full_name: string | null;
-  role: string;
-  organization: { id: string; name: string; plan: string };
+  role: Role;
+  organization: { id: string; name: string; plan: string; status: string; require_mfa: boolean; is_demo: boolean };
   usage: PlanUsage;
+  is_platform_admin: boolean;
+  mfa_enabled: boolean;
+  mfa_required: boolean;
+  modules: Module[];
+  package: Package;
+  memberships: Membership[];
 }
 
 export interface Project {
@@ -43,7 +68,9 @@ export interface Project {
 
 export interface Scan {
   id: string;
-  project_id: string;
+  project_id: string | null;
+  account_id?: string | null;
+  module?: Module;
   project_name: string | null;
   scan_type: string;
   status: ScanStatus;
@@ -55,7 +82,8 @@ export interface Scan {
   started_at: string | null;
   completed_at: string | null;
   error_message: string | null;
-  source: "UPLOAD" | "CLI";
+  source: "UPLOAD" | "CLI" | "AWS_API" | "GCP_API" | "COLLECTOR" | "DEMO";
+  profile: Profile;
   repository: string | null;
   branch: string | null;
   commit_sha: string | null;
@@ -104,6 +132,13 @@ export interface Finding {
   reference_url: string | null;
   status: FindingStatus;
   fingerprint: string;
+  scan_id?: string;
+  module?: Module;
+  account_id?: string | null;
+  resource_type?: string | null;
+  region?: string | null;
+  risk_score?: number | null;
+  estimated_monthly_savings?: number | null;
 }
 
 export interface Comparison {

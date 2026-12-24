@@ -1,4 +1,4 @@
-"""Terraform rules (AWS focus, CIS AWS Foundations Benchmark references).
+"""Terraform rules for AWS and GCP resources (CIS AWS / CIS GCP Foundations Benchmark references).
 
 A small block parser is used instead of a full HCL implementation: it extracts every
 top-level `resource`/`data`/`provider` block with its body and start line, which is all
@@ -410,6 +410,258 @@ def _check_block(b: Block, all_blocks: list[Block]) -> list[NormalizedFinding]:
     return out
 
 
+def _nested(body: str, name: str) -> list[tuple[int, str]]:
+    """(offset, text) of every nested `name { ... }` block in a resource body."""
+    out = []
+    for m in re.finditer(rf"\b{re.escape(name)}\s*\{{", body):
+        depth, i = 0, m.end() - 1
+        while i < len(body):
+            if body[i] == "{":
+                depth += 1
+            elif body[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        out.append((m.start(), body[m.start(): i + 1]))
+    return out
+
+
+def _value(text: str, key: str) -> str | None:
+    m = re.search(rf"(?m)^\s*{re.escape(key)}\s*=\s*(.+?)\s*$", text)
+    return m.group(1).strip().strip('"') if m else None
+
+
+def _is_true(value: str | None) -> bool:
+    return (value or "").lower() == "true"
+
+
+_PUBLIC_MEMBER = re.compile(r'"(allUsers|allAuthenticatedUsers)"')
+_PRIMITIVE_ROLE = re.compile(r'(?m)^\s*role\s*=\s*"(roles/(?:owner|editor))"')
+_GCP_ADMIN_PORTS = {22: "SSH", 3389: "RDP", 3306: "MySQL", 5432: "PostgreSQL", 6379: "Redis", 27017: "MongoDB"}
+_CLOUD_PLATFORM_SCOPE = re.compile(r'"(?:https://www\.googleapis\.com/auth/)?cloud-platform"')
+
+
+def _firewall_ports(section: str) -> list[tuple[int, int]] | None:
+    """Port ranges an `allow` block opens; None means every port."""
+    proto = (_value(section, "protocol") or "").lower()
+    pm = re.search(r"ports\s*=\s*\[([^\]]*)\]", section)
+    if proto == "all" or not pm or not pm.group(1).strip():
+        return None if proto in {"all", "tcp", "udp", ""} else []
+    out = []
+    for p in re.findall(r'"(\d+)(?:-(\d+))?"', pm.group(1)):
+        out.append((int(p[0]), int(p[1] or p[0])))
+    return out
+
+
+def _check_gcp_block(b: Block) -> list[NormalizedFinding]:
+    out: list[NormalizedFinding] = []
+    t = b.type
+
+    if t == "google_storage_bucket":
+        if not _is_true(b.attr("uniform_bucket_level_access")):
+            out.append(_f(
+                b, "CG-TF-GCP-001", Severity.MEDIUM, "Cloud Storage bucket does not use uniform bucket-level access",
+                description="Object ACLs stay active, so individual objects can be shared outside the bucket's IAM policy.",
+                remediation="Enable uniform bucket-level access and manage access with IAM only.",
+                cis="CIS GCP 5.2", fix="uniform_bucket_level_access = true",
+            ))
+        if (b.attr("public_access_prevention") or "").lower() != "enforced":
+            out.append(_f(
+                b, "CG-TF-GCP-002", Severity.MEDIUM, "Cloud Storage public access prevention is not enforced",
+                description="A later IAM change can make the bucket public. The storage.publicAccessPrevention organisation "
+                            "policy can enforce this centrally instead.",
+                remediation="Set public_access_prevention = \"enforced\" (or enforce the organisation policy).",
+                cis="CIS GCP 5.1", fix='public_access_prevention = "enforced"',
+            ))
+        versioning = _nested(b.body, "versioning")
+        if not versioning or not _is_true(_value(versioning[0][1], "enabled")):
+            out.append(_f(
+                b, "CG-TF-GCP-003", Severity.LOW, "Cloud Storage bucket versioning is not enabled",
+                description="Deleted or overwritten objects cannot be recovered.",
+                remediation="Enable object versioning (and a lifecycle rule to expire old versions).",
+                fix="versioning {\n  enabled = true\n}",
+            ))
+
+    if t.startswith("google_") and "_iam_" in t:
+        m = _PUBLIC_MEMBER.search(b.body)
+        if m:
+            out.append(_f(
+                b, "CG-TF-GCP-004", Severity.CRITICAL, f"IAM grant to {m.group(1)}",
+                line=b.line + b.body[: m.start()].count("\n"),
+                description=f"{m.group(1)} means anyone on the internet"
+                            + (" with a Google account" if m.group(1) == "allAuthenticatedUsers" else "")
+                            + " gets the granted role on this resource.",
+                remediation="Grant the role to specific users, groups or service accounts.",
+                cis="CIS GCP 5.1",
+            ))
+        r = _PRIMITIVE_ROLE.search(b.body)
+        if r and t.split("_iam_")[0] in {"google_project", "google_folder", "google_organization"}:
+            out.append(_f(
+                b, "CG-TF-GCP-005", Severity.HIGH, f"Primitive role {r.group(1)} granted",
+                line=b.line + b.body[: r.start()].count("\n"),
+                description="Owner and Editor grant broad access to almost every service, violating least privilege.",
+                remediation="Use predefined or custom roles scoped to what the principal needs.",
+                cis="CIS GCP 1.5",
+            ))
+
+    if t == "google_compute_firewall":
+        direction = (b.attr("direction") or "INGRESS").upper()
+        open_world = re.search(r'source_ranges\s*=\s*\[[^\]]*"(0\.0\.0\.0/0|::/0)"', b.body)
+        if direction == "INGRESS" and open_world and not _is_true(b.attr("disabled")):
+            exposed: list[str] = []
+            for _, section in _nested(b.body, "allow"):
+                ranges = _firewall_ports(section)
+                for port, name in _GCP_ADMIN_PORTS.items():
+                    if (ranges is None or any(a <= port <= z for a, z in ranges)) and name not in exposed:
+                        exposed.append(name)
+            line = b.line_of(r"^\s*source_ranges\s*=")
+            if exposed:
+                out.append(_f(
+                    b, "CG-TF-GCP-006", Severity.CRITICAL, f"Firewall rule opens {', '.join(exposed)} to the internet", line=line,
+                    description="Administrative or database ports reachable from 0.0.0.0/0 are continuously brute-forced and exploited.",
+                    remediation="Restrict source_ranges to trusted networks, or use Identity-Aware Proxy TCP forwarding (35.235.240.0/20).",
+                    cis="CIS GCP 3.6", fix='source_ranges = ["35.235.240.0/20"] # IAP TCP forwarding',
+                ))
+            elif _nested(b.body, "allow"):
+                out.append(_f(
+                    b, "CG-TF-GCP-007", Severity.MEDIUM, "Firewall rule allows ingress from the entire internet", line=line,
+                    description="The rule accepts traffic from any address. Confirm the service is intended to be public.",
+                    remediation="Limit source_ranges to the load balancer ranges or trusted CIDRs.",
+                ))
+
+    if t == "google_sql_database_instance":
+        for _, net in _nested(b.body, "authorized_networks"):
+            if re.search(r'value\s*=\s*"0\.0\.0\.0/0"', net):
+                out.append(_f(
+                    b, "CG-TF-GCP-008", Severity.CRITICAL, "Cloud SQL instance accepts connections from 0.0.0.0/0",
+                    line=b.line_of(r"authorized_networks\s*\{"),
+                    description="The database is reachable from any address on the internet.",
+                    remediation="Remove the 0.0.0.0/0 authorised network; use private IP or the Cloud SQL Auth Proxy.",
+                    cis="CIS GCP 6.5",
+                ))
+                break
+        ssl_mode = (b.attr("ssl_mode") or "").upper()
+        if not _is_true(b.attr("require_ssl")) and ssl_mode not in {"ENCRYPTED_ONLY", "TRUSTED_CLIENT_CERTIFICATE_REQUIRED"}:
+            out.append(_f(
+                b, "CG-TF-GCP-009", Severity.MEDIUM, "Cloud SQL instance does not require SSL/TLS",
+                description="Clients can connect without encryption in transit.",
+                remediation="Set ssl_mode = \"ENCRYPTED_ONLY\" in ip_configuration.",
+                cis="CIS GCP 6.4", fix='ssl_mode = "ENCRYPTED_ONLY"',
+            ))
+        backups = _nested(b.body, "backup_configuration")
+        if not backups or not _is_true(_value(backups[0][1], "enabled")):
+            out.append(_f(
+                b, "CG-TF-GCP-010", Severity.HIGH, "Cloud SQL automated backups are not enabled",
+                description="The database cannot be restored to an earlier state after data loss or corruption.",
+                remediation="Enable automated backups (and point-in-time recovery for production).",
+                cis="CIS GCP 6.7", fix="backup_configuration {\n  enabled                        = true\n  point_in_time_recovery_enabled = true\n}",
+            ))
+        if (b.attr("deletion_protection") or "").lower() == "false":
+            out.append(_f(
+                b, "CG-TF-GCP-011", Severity.LOW, "Cloud SQL deletion protection is disabled",
+                line=b.line_of(r"^\s*deletion_protection\s*="),
+                description="The instance can be destroyed by an accidental terraform destroy.",
+                remediation="Keep deletion_protection = true for production databases.", fix="deletion_protection = true",
+            ))
+
+    if t == "google_container_cluster":
+        if _is_true(b.attr("enable_legacy_abac")):
+            out.append(_f(
+                b, "CG-TF-GCP-012", Severity.HIGH, "GKE legacy ABAC authorisation is enabled",
+                line=b.line_of(r"^\s*enable_legacy_abac\s*="),
+                description="Legacy ABAC grants broad permissions that bypass Kubernetes RBAC.",
+                remediation="Disable legacy ABAC and use RBAC.", cis="CIS GKE 5.8.3", fix="enable_legacy_abac = false",
+            ))
+        if not _is_true(b.attr("enable_private_nodes")):
+            out.append(_f(
+                b, "CG-TF-GCP-013", Severity.MEDIUM, "GKE nodes have public IP addresses",
+                description="Nodes are directly addressable from the internet.",
+                remediation="Create a private cluster (private_cluster_config.enable_private_nodes = true).",
+                cis="CIS GKE 5.6.5", fix="private_cluster_config {\n  enable_private_nodes = true\n}",
+            ))
+        if not _nested(b.body, "master_authorized_networks_config"):
+            out.append(_f(
+                b, "CG-TF-GCP-014", Severity.MEDIUM, "GKE control plane accepts connections from any address",
+                description="No master authorised networks are configured, so the API server is reachable from the internet.",
+                remediation="Restrict control plane access with master_authorized_networks_config.",
+                cis="CIS GKE 5.6.3",
+            ))
+        if not _nested(b.body, "workload_identity_config"):
+            out.append(_f(
+                b, "CG-TF-GCP-015", Severity.MEDIUM, "GKE Workload Identity is not enabled",
+                description="Pods use the node service account, so any pod can act with the node's Google Cloud permissions.",
+                remediation="Enable Workload Identity and bind Kubernetes service accounts to dedicated Google service accounts.",
+                cis="CIS GKE 5.2.2", fix='workload_identity_config {\n  workload_pool = "${var.project_id}.svc.id.goog"\n}',
+            ))
+        np = _nested(b.body, "network_policy")
+        if (b.attr("datapath_provider") or "").upper() != "ADVANCED_DATAPATH" and not (np and _is_true(_value(np[0][1], "enabled"))):
+            out.append(_f(
+                b, "CG-TF-GCP-016", Severity.LOW, "GKE network policy enforcement is not enabled",
+                description="Kubernetes NetworkPolicies are not enforced, so every pod can reach every other pod.",
+                remediation="Use Dataplane V2 (datapath_provider = \"ADVANCED_DATAPATH\") or enable network_policy.",
+                cis="CIS GKE 5.6.7",
+            ))
+
+    if t in {"google_compute_instance", "google_compute_instance_template"}:
+        for _, sa in _nested(b.body, "service_account"):
+            email = _value(sa, "email")
+            default_sa = not email or "-compute@developer.gserviceaccount.com" in email
+            if default_sa and _CLOUD_PLATFORM_SCOPE.search(sa):
+                out.append(_f(
+                    b, "CG-TF-GCP-017", Severity.HIGH, "Instance uses the default service account with full cloud-platform scope",
+                    line=b.line_of(r"service_account\s*\{"),
+                    description="The default Compute service account often has Editor; with the cloud-platform scope any process "
+                                "on the VM can use that access.",
+                    remediation="Attach a dedicated least-privilege service account.",
+                    cis="CIS GCP 4.2",
+                ))
+        if re.search(r'"?serial-port-enable"?\s*=\s*"?(true|TRUE|1)"?', b.body):
+            out.append(_f(
+                b, "CG-TF-GCP-018", Severity.MEDIUM, "Interactive serial port access is enabled",
+                line=b.line_of(r"serial-port-enable"),
+                description="The serial console accepts connections from any IP address and is not covered by firewall rules.",
+                remediation="Remove the serial-port-enable metadata key.", cis="CIS GCP 4.5",
+            ))
+        if _nested(b.body, "access_config"):
+            out.append(_f(
+                b, "CG-TF-GCP-019", Severity.LOW, "Instance receives an external IP address",
+                line=b.line_of(r"access_config\s*\{"),
+                description="The instance is directly addressable from the internet.",
+                remediation="Remove access_config and reach the instance through IAP, a load balancer or Cloud NAT.",
+                cis="CIS GCP 4.9",
+            ))
+        shielded = _nested(b.body, "shielded_instance_config")
+        if not shielded or not _is_true(_value(shielded[0][1], "enable_secure_boot")):
+            out.append(_f(
+                b, "CG-TF-GCP-020", Severity.LOW, "Shielded VM secure boot is not enabled",
+                description="Boot-level malware and rootkits are not prevented.",
+                remediation="Enable secure boot, vTPM and integrity monitoring.", cis="CIS GCP 4.8",
+                fix="shielded_instance_config {\n  enable_secure_boot          = true\n  enable_vtpm                 = true\n"
+                    "  enable_integrity_monitoring = true\n}",
+            ))
+
+    if t == "google_service_account_key":
+        out.append(_f(
+            b, "CG-TF-GCP-021", Severity.HIGH, "User-managed service account key created in Terraform",
+            description="The private key is written to Terraform state in plain text and does not expire by default.",
+            remediation="Use service account impersonation or Workload Identity Federation instead of keys.",
+            cis="CIS GCP 1.4",
+        ))
+
+    if t == "google_kms_crypto_key":
+        period = b.attr("rotation_period")
+        seconds = int(period[:-1]) if period and re.fullmatch(r"\d+s", period) else None
+        if seconds is None or seconds > 90 * 86400:
+            out.append(_f(
+                b, "CG-TF-GCP-022", Severity.MEDIUM, "Cloud KMS key is not rotated at least every 90 days",
+                description="Long-lived key material increases the impact of a key compromise.",
+                remediation="Set rotation_period to 7776000s (90 days) or less.", cis="CIS GCP 1.10",
+                fix='rotation_period = "7776000s"',
+            ))
+    return out
+
+
 def scan_terraform(files: list[ScanFile]) -> list[NormalizedFinding]:
     blocks: list[Block] = []
     for f in files:
@@ -417,4 +669,6 @@ def scan_terraform(files: list[ScanFile]) -> list[NormalizedFinding]:
     findings: list[NormalizedFinding] = []
     for b in blocks:
         findings.extend(_check_block(b, blocks))
+        if b.type.startswith("google_"):
+            findings.extend(_check_gcp_block(b))
     return findings
