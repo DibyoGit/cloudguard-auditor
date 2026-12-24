@@ -104,6 +104,9 @@ def scan_out(scan: Scan, project_name: str | None = None) -> ScanOut:
     return ScanOut(
         id=scan.id,
         project_id=scan.project_id,
+        account_id=scan.account_id,
+        module=scan.module or "devsecops",
+        coverage=scan.coverage,
         project_name=project_name if project_name is not None else (scan.project.name if scan.project else None),
         scan_type=scan.scan_type,
         status=scan.status,

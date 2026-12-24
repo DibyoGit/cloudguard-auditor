@@ -80,7 +80,10 @@ export default function ScanPage() {
   return (
     <>
       <div className="mb-2 text-sm text-ink-2">
-        <Link href={`/projects/${scan.project_id}`} className="hover:underline">{scan.project_name}</Link> / Scan
+        <Link href={scan.account_id ? `/cloud/accounts/${scan.account_id}` : `/projects/${scan.project_id}`} className="hover:underline">
+          {scan.project_name ?? "Account"}
+        </Link>{" "}
+        / {scan.account_id ? "Assessment" : "Scan"}
       </div>
       <div className="card mb-6 flex flex-wrap items-center gap-6 p-6">
         <ScoreBadge score={scan.security_score} grade={scan.grade} size="lg" />
@@ -112,7 +115,7 @@ export default function ScanPage() {
               onClick={async () => {
                 if (!confirm("Delete this scan, its files and findings permanently?")) return;
                 await del(`/scans/${id}`);
-                router.push(`/projects/${scan.project_id}`);
+                router.push(scan.account_id ? `/cloud/accounts/${scan.account_id}` : `/projects/${scan.project_id}`);
               }}
             >
               Delete

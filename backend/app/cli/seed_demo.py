@@ -1,9 +1,11 @@
-"""Create a demo organization with realistic scan history.
+"""Create a DEMO organization with realistic history across all five modules.
 
-    python -m app.cli.seed_demo [--email demo@example.com] [--password ...]
+    python -m app.cli.seed_demo [--email demo@example.com] [--password ...] [--admin-email admin@example.com]
 
-Idempotent: if the demo user already exists nothing is changed.
-Scans are executed synchronously, so this works without Redis or a worker.
+Everything created here is fictional and flagged: the organization has is_demo=True, the
+cloud accounts and cluster use integration_mode=DEMO and all their assessments have
+source=DEMO, so the UI and reports label them as demo data.
+Idempotent: re-running adds any missing demo parts. Runs synchronously (no Redis needed).
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ os.environ["QUEUE_MODE"] = "eager"  # run scans in-process while seeding
 from app import repositories as repo  # noqa: E402
 from app.cli.main import build_document, collect_files  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
-from app.db import SessionLocal  # noqa: E402
+from app.db import system_session  # noqa: E402
 from app.models import Membership, Organization, Project, Scan, User  # noqa: E402
 from app.models.enums import MembershipRole, Plan, ScanType  # noqa: E402
 from app.scanners.base import ScanContext  # noqa: E402
@@ -86,17 +88,123 @@ def seed_uae_demo(db, org: Organization, user: User) -> None:
         print(f"  {UAE_PROJECT:26} CLI  score={scan.security_score} findings={scan.total_findings}")
 
 
+def _backdate_assessment(db, scans: list[Scan], days_ago: int) -> None:
+    from sqlalchemy import update
+
+    from app.models import Evidence, Remediation
+
+    when = datetime.now(UTC) - timedelta(days=days_ago)
+    for s in scans:
+        s.created_at, s.started_at, s.completed_at = when, when, when + timedelta(seconds=40)
+        db.execute(update(Evidence).where(Evidence.scan_id == s.id).values(collected_at=when))
+        db.execute(update(Remediation).where(Remediation.latest_scan_id == s.id, Remediation.first_seen_at >= when).values(first_seen_at=when))
+        db.execute(update(Remediation).where(Remediation.organization_id == s.organization_id,
+                                             Remediation.resolved_at >= datetime.now(UTC) - timedelta(minutes=5)).values(resolved_at=when))
+    db.commit()
+
+
+def seed_gcp_demo(db, org: Organization, user: User) -> None:
+    """GCP project (Cloud security only) assessed twice from the demo fixture. Idempotent; labelled demo."""
+    from sqlalchemy import select
+
+    from app.demo import fixtures
+    from app.models import CustomerAccount
+    from app.services.assessment_service import create_scans, process_snapshot
+
+    name = f"{fixtures.DEMO_GCP_PROJECT} (demo)"
+    if db.scalar(select(CustomerAccount).where(CustomerAccount.organization_id == org.id, CustomerAccount.name == name)):
+        return
+    gcp = CustomerAccount(organization_id=org.id, provider="GCP", integration_mode="DEMO", name=name, environment="production",
+                          external_account_id=fixtures.DEMO_GCP_PROJECT, external_id="cg-demo-gcp", regions=[], modules=["cspm"],
+                          status="CONNECTED", created_by_id=user.id)
+    db.add(gcp)
+    db.commit()
+    for stage, days in ((0, 21), (1, 2)):
+        scans = create_scans(db, org, gcp, "gcp", "DEMO", user.id)
+        process_snapshot(db, gcp, "gcp", fixtures.gcp_snapshot(stage), scans)
+        _backdate_assessment(db, scans, days)
+        print(f"  {name:26} GCP  " + "  ".join(f"{s.module}={s.security_score} ({s.total_findings})" for s in scans))
+
+
+def seed_platform_demo(db, org: Organization, user: User) -> None:
+    """Cloud (AWS, GCP), FinOps, CloudOps (EKS + Terraform drift), Kubernetes security and SOC 2 demo data. Idempotent."""
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from app.demo import fixtures
+    from app.models import Budget, ControlState, CustomerAccount, Remediation, Schedule
+    from app.services import reports
+    from app.services.assessment_service import create_scans, process_snapshot
+
+    seed_gcp_demo(db, org, user)
+    if db.scalar(select(CustomerAccount).where(CustomerAccount.organization_id == org.id, CustomerAccount.name == "acme-production (demo)")):
+        return
+    org.is_demo = True
+    aws = CustomerAccount(organization_id=org.id, provider="AWS", integration_mode="DEMO", name="acme-production (demo)", environment="production",
+                          external_account_id=fixtures.DEMO_ACCOUNT_ID, external_id="cg-demo", regions=["eu-west-1"], modules=["cspm", "finops"],
+                          status="CONNECTED", created_by_id=user.id)
+    eks = CustomerAccount(organization_id=org.id, provider="KUBERNETES", integration_mode="DEMO", name="acme-prod-eks (demo)",
+                          environment="production", external_account_id="acme-prod-eks", regions=[], modules=["cloudops", "cspm"], status="CONNECTED",
+                          created_by_id=user.id)
+    db.add_all([aws, eks])
+    db.add(Budget(organization_id=org.id, account_id=None, name="Monthly AWS budget", monthly_limit=5000, alert_threshold_pct=80))
+    db.commit()
+
+    for stage, days in ((0, 28), (1, 14), (2, 1)):
+        scans = create_scans(db, org, aws, "aws", "DEMO", user.id)
+        process_snapshot(db, aws, "aws", fixtures.aws_snapshot(stage), scans)
+        _backdate_assessment(db, scans, days)
+        print(f"  {'acme-production (demo)':26} AWS  " + "  ".join(f"{s.module}={s.security_score} ({s.total_findings})" for s in scans))
+    for stage, days in ((0, 20), (1, 2)):
+        scans = create_scans(db, org, eks, "kubernetes", "DEMO", user.id)
+        process_snapshot(db, eks, "kubernetes", fixtures.k8s_snapshot(stage), scans)
+        _backdate_assessment(db, scans, days)
+        print(f"  {'acme-prod-eks (demo)':26} K8S  " + "  ".join(f"{s.module}={s.security_score} ({s.total_findings})" for s in scans))
+    scans = create_scans(db, org, aws, "terraform", "DEMO", user.id)
+    process_snapshot(db, aws, "terraform", fixtures.terraform_drift(0), scans)
+    _backdate_assessment(db, scans, 3)
+
+    # ownership and due dates on the highest-risk actions, as a consultant would set them
+    owners = ["Priya (platform lead)", "Omar (DevOps)", "Lena (backend)"]
+    open_items = list(db.scalars(select(Remediation).where(Remediation.organization_id == org.id, Remediation.status == "OPEN")
+                                 .order_by(Remediation.risk_score.desc().nulls_last()).limit(9)))
+    for i, item in enumerate(open_items):
+        item.owner_name = owners[i % 3]
+        item.due_date = date.today() + timedelta(days=(-3 if i == 0 else 7 * (i // 3 + 1)))
+        item.status = "IN_PROGRESS" if i % 4 == 1 else "OPEN"
+    for cid, owner in (("CC6.1", "Priya (platform lead)"), ("CC6.3", "Priya (platform lead)"), ("CC7.2", "Omar (DevOps)"),
+                       ("CC8.1", "Lena (backend)"), ("A1.2", "Omar (DevOps)")):
+        db.add(ControlState(organization_id=org.id, framework="SOC2", control_id=cid, owner_name=owner))
+    from app.services.pipeline import record_evidence
+
+    manual = record_evidence(db, org.id, "manual.incident_response_plan", "Incident response plan (demo summary)",
+                    {"note": "DEMO: summary of a fictional incident response plan", "approved_by": "CTO (fictional)", "version": "1.2"},
+                    collected_at=datetime.now(UTC) - timedelta(days=40))
+    manual.source = "MANUAL"
+    db.add(Schedule(organization_id=org.id, kind="ASSESSMENT", account_id=aws.id, frequency="WEEKLY", recipients=[],
+                    next_run_at=reports.next_run("WEEKLY"), enabled=False, last_status="disabled in demo"))
+    db.add(Schedule(organization_id=org.id, kind="EXECUTIVE_REPORT", account_id=None, frequency="MONTHLY", recipients=[],
+                    next_run_at=reports.next_run("MONTHLY"), enabled=False, last_status="disabled in demo"))
+    db.commit()
+    start = date.today() - timedelta(days=30)
+    reports.generate(db, org, start, date.today(), user.id)
+    db.commit()
+    print("  executive report generated (demo)")
+
+
 def seed(email: str, password: str) -> None:
-    with SessionLocal() as db:
+    with system_session() as db:
         existing = repo.get_user_by_email(db, email)
         if existing:
             membership = repo.get_membership(db, existing.id)
             if membership:
                 seed_uae_demo(db, membership.organization, existing)
+                seed_platform_demo(db, membership.organization, existing)
             print(f"Demo user {email} already exists - added any missing demo projects.")
             return
         user = User(email=email, full_name="Demo User", password_hash=hash_password(password))
-        org = Organization(name="Falcon DevOps Consulting (demo)", plan=Plan.CONSULTANCY)
+        org = Organization(name="Falcon DevOps Consulting (demo)", plan=Plan.ADVANCED, is_demo=True, status="ACTIVE")
         db.add_all([user, org])
         db.flush()
         db.add(Membership(organization_id=org.id, user_id=user.id, role=MembershipRole.OWNER))
@@ -122,12 +230,26 @@ def seed(email: str, password: str) -> None:
             db.commit()
             print(f"  {project.name:15} {s.status:10} score={s.security_score} findings={s.total_findings}")
         seed_uae_demo(db, org, user)
+        seed_platform_demo(db, org, user)
     print(f"\nDemo ready. Sign in as {email}")
+
+
+def seed_admin(email: str, password: str) -> None:
+    """Platform administrator for the local demo (no MFA required outside production)."""
+    with system_session() as db:
+        if repo.get_user_by_email(db, email):
+            return
+        db.add(User(email=email, full_name="Platform Admin (demo)", password_hash=hash_password(password), is_platform_admin=True))
+        db.commit()
+        print(f"Platform admin {email} created.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--email", default="demo@example.com")
     parser.add_argument("--password", default="DemoPassw0rd!")
+    parser.add_argument("--admin-email", default="admin@example.com")
+    parser.add_argument("--admin-password", default="AdminPassw0rd!")
     args = parser.parse_args()
     seed(args.email, args.password)
+    seed_admin(args.admin_email, args.admin_password)

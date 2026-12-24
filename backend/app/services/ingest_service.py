@@ -12,13 +12,12 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from app import repositories as repo
-from app.models import Artifact, Organization, Project, Scan, ScannerRun
+from app.models import Artifact, Organization, Project, Repository, Scan, ScannerRun
 from app.models.enums import ScannerRunStatus, ScanSource, ScanStatus, ScanType
 from app.scanners.base import NormalizedFinding
 from app.scanners.normalizer import fingerprint, sanitize
 from app.schemas import IngestRequest
-from app.services.scoring import compute_score
-from app.workers.scan_worker import apply_counts, finding_row
+from app.services.pipeline import apply_counts, finalize, finding_from
 
 
 def _http_url(value: str | None) -> str | None:
@@ -99,17 +98,35 @@ def record_cli_scan(db: Session, org: Organization, body: IngestRequest, created
             continue
         seen.add(fp)
         run = runs.get(nf.scanner)
-        findings.append(finding_row(scan.id, run.id if run else None, nf, fp))
-    db.add_all(findings)
+        findings.append(finding_from(scan, nf, fp, run.id if run else None))
     for row in runs.values():
         row.findings_count = sum(1 for f in findings if f.scanner == row.scanner_name)
 
     completed = not body.scanner_runs or any(r.status == ScannerRunStatus.COMPLETED for r in body.scanner_runs)
     scan.status = ScanStatus.COMPLETED if completed else ScanStatus.FAILED
-    scan.security_score = compute_score(findings) if completed else None
     scan.error_message = None if completed else "No scanner completed successfully."
-    apply_counts(scan, findings)
     scan.completed_at = now
+    if completed:
+        finalize(db, scan, findings)
+    else:
+        db.add_all(findings)
+        apply_counts(scan, findings)
+    register_repository(db, org, project, scan)
     db.commit()
 
     return scan
+
+
+def register_repository(db: Session, org: Organization, project: Project, scan: Scan) -> None:
+    """Keeps the repository register (DevSecOps inventory) in step with CLI scans. No code is stored."""
+    if not scan.repository:
+        return
+    from sqlalchemy import select
+
+    repo_row = db.scalar(select(Repository).where(Repository.organization_id == org.id, Repository.full_name == scan.repository))
+    if repo_row is None:
+        provider = "GITHUB" if "github" in (scan.ci_url or "") else "GITLAB" if "gitlab" in (scan.ci_url or "") else "OTHER"
+        repo_row = Repository(organization_id=org.id, project_id=project.id, full_name=scan.repository, provider=provider)
+        db.add(repo_row)
+    repo_row.default_branch = repo_row.default_branch or scan.branch
+    repo_row.last_scan_id, repo_row.last_scan_at = scan.id, scan.completed_at

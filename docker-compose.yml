@@ -2,14 +2,32 @@
 #   docker compose up -d --build
 #   UI: http://localhost:3000   API docs: http://localhost:8000/docs
 
+# API, workers and scheduler connect as `cloudguard_app` (no superuser, no BYPASSRLS) so the
+# PostgreSQL row-level security policies apply. Only `migrate` uses the owner role.
 x-backend-env: &backend-env
   ENVIRONMENT: ${ENVIRONMENT:-development}
-  DATABASE_URL: postgresql+psycopg://cloudguard:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/cloudguard
+  DATABASE_URL: postgresql+psycopg://cloudguard_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/cloudguard
   REDIS_URL: redis://redis:6379/0
   QUEUE_MODE: rq
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
   COOKIE_SECURE: ${COOKIE_SECURE:-false}
   CORS_ORIGINS: '["http://localhost:3000"]'
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3000}
+  AWS_PLATFORM_ACCOUNT_ID: ${AWS_PLATFORM_ACCOUNT_ID:-}
+  SCHEDULER_MODE: external
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-}
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
 
 services:
   postgres:
@@ -18,11 +36,13 @@ services:
     environment:
       POSTGRES_DB: cloudguard
       POSTGRES_USER: cloudguard
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres-init:/docker-entrypoint-initdb.d:ro
     networks: [backend, host_access]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cloudguard"]
@@ -48,7 +68,9 @@ services:
   migrate:
     build: { context: ./backend, target: api }
     command: ["alembic", "upgrade", "head"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql+psycopg://cloudguard:${POSTGRES_PASSWORD}@postgres:5432/cloudguard
     depends_on:
       postgres: { condition: service_healthy }
     networks: [backend]
@@ -66,10 +88,7 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     networks: [backend, frontend]
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    <<: *hardening
 
   # The worker runs third-party scanners against customer files. It is hardened and
   # attached only to the internal network: it can reach Postgres/Redis but not the internet.
@@ -94,6 +113,36 @@ services:
     cpus: 1.5
     pids_limit: 256
 
+  # Cloud assessments (STS AssumeRole + read-only AWS APIs), executive reports, e-mail and
+  # retention. Needs internet egress but never runs scanners or customer files.
+  jobs-worker:
+    build: { context: ./backend, target: api }
+    command: ["rq", "worker", "jobs", "--url", "redis://redis:6379/0"]
+    environment: *backend-env
+    volumes:
+      - storage_data:/data/storage
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [backend, egress]
+    <<: *hardening
+    healthcheck: { disable: true }
+    mem_limit: 1g
+    pids_limit: 128
+
+  # Weekly/monthly schedules (assessments, executive reports) and daily retention purge.
+  scheduler:
+    build: { context: ./backend, target: api }
+    command: ["python", "-m", "app.workers.scheduler"]
+    environment: *backend-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [backend]
+    <<: *hardening
+    healthcheck: { disable: true }
+    mem_limit: 256m
+
   frontend:
     build:
       context: ./frontend
@@ -104,15 +153,13 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on: [api]
     networks: [frontend]
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    <<: *hardening
 
 networks:
   backend:
     internal: true
   frontend: {}
+  egress: {}
   # only so Postgres/Redis can be published on 127.0.0.1 for running the API outside Docker
   host_access: {}
 

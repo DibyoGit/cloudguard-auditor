@@ -40,6 +40,10 @@ class ArtifactKind(StrEnum):
 class ScanSource(StrEnum):
     UPLOAD = "UPLOAD"  # files uploaded through the web app and scanned by our worker
     CLI = "CLI"  # scanned in the customer's environment; only findings were sent
+    AWS_API = "AWS_API"  # read-only cross-account role assumed by the platform
+    GCP_API = "GCP_API"  # read-only service account impersonated by the platform
+    COLLECTOR = "COLLECTOR"  # snapshot pushed by the customer-side collector
+    DEMO = "DEMO"  # demo fixture
 
 
 class Severity(StrEnum):
@@ -80,7 +84,87 @@ class ScannerRunStatus(StrEnum):
 
 
 class Plan(StrEnum):
-    FREE = "FREE"
-    DEVELOPER = "DEVELOPER"
+    """Package codes. Definitions (modules, limits, prices) live in the `packages` table,
+    seeded from app/core/plans.py defaults and editable by platform administrators."""
+
+    FREE = "FREE"  # trial
+    ESSENTIAL = "ESSENTIAL"
     PROFESSIONAL = "PROFESSIONAL"
-    CONSULTANCY = "CONSULTANCY"
+    ADVANCED = "ADVANCED"
+    DEVELOPER = "DEVELOPER"  # legacy
+    CONSULTANCY = "CONSULTANCY"  # legacy
+
+
+class Module(StrEnum):
+    """The five product modules. Every assessment run, finding and entitlement names one."""
+
+    CSPM = "cspm"
+    DEVSECOPS = "devsecops"
+    COMPLIANCE = "compliance"
+    FINOPS = "finops"
+    CLOUDOPS = "cloudops"
+
+
+class Provider(StrEnum):
+    AWS = "AWS"
+    GCP = "GCP"
+    AZURE = "AZURE"
+    KUBERNETES = "KUBERNETES"
+
+
+class IntegrationMode(StrEnum):
+    ASSUME_ROLE = "ASSUME_ROLE"  # platform assumes a read-only cross-account role with an External ID
+    COLLECTOR = "COLLECTOR"  # customer runs the CloudGuard CLI collector and pushes a snapshot
+    DEMO = "DEMO"  # clearly labelled demo fixtures; never presented as live data
+
+
+class AccountStatus(StrEnum):
+    PENDING = "PENDING"  # created, role not yet verified
+    CONNECTED = "CONNECTED"
+    ERROR = "ERROR"
+    DISABLED = "DISABLED"
+
+
+class RemediationStatus(StrEnum):
+    OPEN = "OPEN"
+    IN_PROGRESS = "IN_PROGRESS"
+    RESOLVED = "RESOLVED"  # verified: no longer reported by the latest assessment
+    RISK_ACCEPTED = "RISK_ACCEPTED"
+    FALSE_POSITIVE = "FALSE_POSITIVE"
+
+
+OPEN_REMEDIATION = {RemediationStatus.OPEN, RemediationStatus.IN_PROGRESS}
+
+
+class ControlStatus(StrEnum):
+    COMPLIANT = "COMPLIANT"
+    PARTIALLY_COMPLIANT = "PARTIALLY_COMPLIANT"
+    NON_COMPLIANT = "NON_COMPLIANT"
+    NOT_ASSESSED = "NOT_ASSESSED"
+
+
+class EvidenceSource(StrEnum):
+    AUTOMATED = "AUTOMATED"
+    MANUAL = "MANUAL"
+
+
+class OrgStatus(StrEnum):
+    TRIAL = "TRIAL"
+    ACTIVE = "ACTIVE"
+    SUSPENDED = "SUSPENDED"
+
+
+class ScheduleKind(StrEnum):
+    ASSESSMENT = "ASSESSMENT"
+    EXECUTIVE_REPORT = "EXECUTIVE_REPORT"
+
+
+class Frequency(StrEnum):
+    DAILY = "DAILY"
+    WEEKLY = "WEEKLY"
+    MONTHLY = "MONTHLY"
+
+
+class TokenPurpose(StrEnum):
+    PASSWORD_RESET = "PASSWORD_RESET"
+    INVITATION = "INVITATION"

@@ -1,4 +1,4 @@
-import type { Category, Profile, Severity } from "@/types";
+import type { Category, Module, Profile, Severity } from "@/types";
 
 export const SEVERITIES: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 
@@ -47,3 +47,28 @@ export const PROFILES: Record<Profile, { name: string; summary: string }> = {
   app: { name: "Application & API", summary: "Dependency CVEs, images, and how the app is packaged and run." },
   cicd: { name: "CI/CD & Supply Chain", summary: "GitHub Actions, GitLab CI, third-party actions and build inputs." },
 };
+
+export const MODULE_LABEL: Record<Module, string> = {
+  cspm: "Cloud security",
+  devsecops: "DevSecOps",
+  compliance: "SOC 2 readiness",
+  finops: "FinOps",
+  cloudops: "CloudOps",
+};
+
+export function formatMoney(n: number | null | undefined, digits = 0): string {
+  if (n == null) return "—";
+  return n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: digits, minimumFractionDigits: digits });
+}
+
+export function formatDay(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+// Human label for snake/upper case enum values: "PARTIALLY_COMPLIANT" -> "Partially compliant"
+export function humanize(v: string | null | undefined): string {
+  if (!v) return "—";
+  const s = v.replace(/_/g, " ").toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

@@ -30,12 +30,14 @@ def get_owned_scan(db: Session, auth: AuthContext, scan_id: uuid.UUID) -> Scan:
 @router.get("", response_model=list[ScanOut])
 def list_scans(
     project_id: uuid.UUID | None = None,
+    module: str | None = None,
+    account_id: uuid.UUID | None = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     auth: AuthContext = Depends(get_auth),
     db: Session = Depends(get_db),
 ):
-    return [scan_out(s) for s in repo.list_scans(db, auth.org_id, project_id, limit, offset)]
+    return [scan_out(s) for s in repo.list_scans(db, auth.org_id, project_id, limit, offset, module=module, account_id=account_id)]
 
 
 @router.get("/{scan_id}", response_model=ScanDetail)

@@ -1,6 +1,8 @@
 # API design
 
 Base path: `/api/v1`. Interactive docs: `http://localhost:8000/docs` (disabled when `ENVIRONMENT=production`).
+The full machine-readable specification is committed as [`openapi.json`](openapi.json) (81 paths; regenerate with
+`python -c "import json; from app.main import app; print(json.dumps(app.openapi()))" > ../docs/openapi.json` from `backend/`).
 
 Authentication: `POST /auth/login` sets an HttpOnly `cg_session` cookie (SameSite=Lax) and also returns a bearer token
 for API clients. Cookie-authenticated `POST/PATCH/DELETE` requests must send `X-CloudGuard-CSRF: 1`.
@@ -44,3 +46,41 @@ and counts the upload against the monthly scan quota. Limits: 5,000 findings and
 
 Errors use FastAPI's `{"detail": "..."}`. Notable codes: `402` plan limit reached, `409` invalid state transition,
 `429` rate limited, `503` queue unavailable. Resources of another organization always return `404`.
+
+## Platform endpoints (modules)
+
+Module endpoints answer **402** when the module is not in the tenant's package. Writes need role MEMBER+, account,
+member and schedule management ADMIN+.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/auth/mfa/verify` | Second login step: `{mfa_token, code}` (TOTP or recovery code) |
+| POST | `/auth/mfa/setup` · `/auth/mfa/enable` · `/auth/mfa/disable` | MFA enrolment (returns recovery codes once) |
+| POST | `/auth/password` · `/auth/logout-all` | Change password · revoke all sessions |
+| POST | `/auth/password-reset/request` · `/auth/password-reset/confirm` | Password reset by e-mail token |
+| GET/POST | `/auth/invitations/{token}` · `/auth/invitations/accept` | Invitation info / accept |
+| GET | `/overview` | Unified posture: scores per module, open findings, top risks, compliance, spend, cluster health, remediation, 12-week history, data sources, demo flag |
+| GET/POST | `/accounts` | Cloud accounts, GCP projects and clusters (AWS role / GCP service account impersonation / collector / demo). GCP: `external_account_id` = project id (required), optional `service_account`; `role_arn` is AWS-only and `service_account` GCP-only (422 otherwise); Azure answers 501 |
+| GET/PATCH/DELETE | `/accounts/{id}` | Read, update (name, regions (AWS), modules, role ARN / service account, disabled), delete with data purge |
+| GET | `/accounts/{id}/onboarding` | AWS: External ID, trust + permission policies, CloudFormation, Terraform. GCP: verification token, permission list, gcloud commands, Terraform, collector command |
+| POST | `/accounts/{id}/verify` | AWS: assume the role and confirm the account id. GCP: impersonate the service account, check the verification token, confirm the project is readable |
+| GET/POST | `/accounts/{id}/assessments` | History / start an assessment (202, one run per module) |
+| GET | `/accounts/{id}/resources` | Resource inventory (type, region, public, first/last seen) |
+| GET | `/findings` | Search across modules: `module`, `severity`, `account_id`, `project_id`, `status`, `q`, `latest_only`, `sort=risk|severity|savings` |
+| GET | `/cloud/overview` · `/devsecops/overview` · `/cloudops/overview` · `/finops/overview` | Module dashboards |
+| GET/POST/DELETE | `/finops/budgets` | Budgets with alert threshold |
+| GET | `/remediations` · `/remediations/summary` | Remediation tracker (`status=open|all|…`, `module`, `severity`, `owner_id`, `overdue`, `q`) |
+| PATCH | `/remediations/{id}` | Owner, due date, notes, status (RESOLVED only via re-assessment) |
+| GET | `/compliance/soc2` · `/compliance/soc2/controls/{id}` | Readiness summary, controls, evidence state, mapped findings |
+| PATCH | `/compliance/soc2/controls/{id}` | Owner, notes, status override (reason required) |
+| GET | `/compliance/soc2/export` | ZIP audit package (README, controls.csv/json, evidence, SHA-256 manifest) |
+| GET/POST | `/evidence` · `/evidence/catalog` | Evidence list / multipart upload / required evidence catalogue |
+| GET/DELETE | `/evidence/{id}` · `/evidence/{id}/download` | Evidence detail, download, delete |
+| GET/POST | `/reports/executive` · `/reports/executive/{id}/download` | Monthly executive PDF |
+| GET/POST/PATCH/DELETE | `/schedules` | Scheduled assessments and reports |
+| GET/PATCH | `/organization` | Tenant settings (require MFA, retention, contact) |
+| GET/PATCH/DELETE | `/members` · `/members/{id}` | Members and roles |
+| GET/POST/DELETE | `/members/invitations` | Invitations |
+| GET | `/audit-events` | Tenant audit log |
+| POST | `/ingest/snapshots` | API key: collector snapshot `{schema_version, kind: aws|gcp|kubernetes|terraform, account, snapshot}`; 409 if the snapshot's provider, AWS account id or GCP project id does not match the registered account |
+| GET | `/admin/*` | Platform admin (404 for everyone else): stats, tenants, packages, users, assessments, audit events, outbox |

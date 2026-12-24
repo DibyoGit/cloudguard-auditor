@@ -42,6 +42,9 @@ class OrganizationOut(ORM):
     id: uuid.UUID
     name: str
     plan: str
+    status: str = "ACTIVE"
+    require_mfa: bool = False
+    is_demo: bool = False
 
 
 class PlanUsage(BaseModel):
@@ -60,6 +63,12 @@ class MeResponse(BaseModel):
     role: str
     organization: OrganizationOut
     usage: PlanUsage
+    is_platform_admin: bool = False
+    mfa_enabled: bool = False
+    mfa_required: bool = False
+    modules: list[str] = []
+    package: dict = {}
+    memberships: list[dict] = []
 
 
 # --- projects ------------------------------------------------------------------
@@ -116,7 +125,10 @@ class ScannerRunOut(ORM):
 
 class ScanOut(BaseModel):
     id: uuid.UUID
-    project_id: uuid.UUID
+    project_id: uuid.UUID | None
+    account_id: uuid.UUID | None = None
+    module: str = "devsecops"
+    coverage: dict | None = None
     project_name: str | None = None
     scan_type: str
     status: str
@@ -145,6 +157,13 @@ class ScanDetail(ScanOut):
 
 class FindingOut(ORM):
     id: uuid.UUID
+    scan_id: uuid.UUID | None = None
+    module: str = "devsecops"
+    account_id: uuid.UUID | None = None
+    resource_type: str | None = None
+    region: str | None = None
+    risk_score: int | None = None
+    estimated_monthly_savings: float | None = None
     rule_id: str
     scanner: str
     category: str

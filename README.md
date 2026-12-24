@@ -1,4 +1,27 @@
-# CloudGuard Auditor
+# CloudGuard
+
+One multi-tenant platform for **cloud security, DevSecOps, SOC 2 technical readiness, FinOps and CloudOps**, for
+start-ups and SMEs that have no full-time security or platform team. Each customer sees only the modules in their package.
+
+| Module | What it does | How data gets in |
+|---|---|---|
+| **Cloud security (CSPM)** | **AWS**: IAM (MFA, key age, unused credentials, admin and privilege-escalation paths, risky trust policies), S3, security groups, EC2/EBS/snapshots, RDS, CloudTrail, CloudWatch alarms, Config, GuardDuty, Security Hub, Backup. **GCP**: IAM and service accounts, effective organisation policies, Cloud Storage, VPC firewalls, Cloud Audit Logs, Compute Engine, Cloud SQL, GKE, Security Command Center findings. **Kubernetes (EKS, GKE, …)**: RBAC, privileged/host-access pods, pod security admission, network policies. Public resources, configuration drift | AWS: read-only role with External ID, or `cloudguard collect aws`. GCP: service account impersonation (verification token, 15-min read-only tokens), or `cloudguard collect gcp`. Kubernetes: `cloudguard collect k8s` |
+| **DevSecOps** | Dockerfiles, Kubernetes, Terraform, GitHub Actions, GitLab CI, dependency and image CVEs (built-in rules + Trivy, Checkov, Semgrep) | `cloudguard scan` in your CI (only findings leave), or upload |
+| **SOC 2 readiness** | 17 Trust Services Criteria controls (Security, Availability, Confidentiality) mapped to checks and evidence, owners, freshness, audit export. *Not a certification.* | Results of the other modules + uploaded evidence |
+| **FinOps** | Spend trends, anomalies, budgets, idle/underutilised EC2, unattached EBS, unused EIPs, NAT, oversized RDS, non-prod scheduling, estimated savings. *Never changes resources.* | Cost Explorer + CloudWatch through the same read-only role |
+| **CloudOps** | Kubernetes nodes, pods, workloads, requests/limits, probes, PV/PVC, PDB/HPA, Helm releases, version support, backup/monitoring add-ons, Terraform drift. *Not a SIEM/APM/24x7 monitoring.* | `cloudguard collect k8s` / `collect terraform` run by you |
+
+Across modules: unified posture score, remediation tracking (owner, due date, verified resolution), weekly scheduled
+assessments, monthly executive PDF report, e-mail notifications, white-label reports, RBAC, MFA, audit log, configurable
+packages (Essential / Professional / Advanced) and a platform admin console.
+
+Documentation: [architecture](docs/architecture.md) · [API](docs/api-design.md) · [AWS cross-account setup](docs/aws-cross-account-setup.md) · [GCP setup](docs/gcp-setup.md) ·
+[customer onboarding](docs/customer-onboarding.md) · [CLI and collectors](docs/cli.md) · [security model & hardening checklist](docs/security-model.md) ·
+[feature matrix & known limitations](docs/feature-matrix.md) · [test results](docs/test-results.md) · [sample executive report](docs/sample-executive-report.pdf)
+
+The DevSecOps module is the original *CloudGuard Auditor* scanner; its documentation follows.
+
+### DevSecOps scanning
 
 Scan infrastructure configuration and get a prioritised, explainable security assessment, either in your own CI
 pipeline with the **CloudGuard CLI** (files never leave your environment) or by uploading files to the dashboard:
@@ -6,6 +29,7 @@ pipeline with the **CloudGuard CLI** (files never leave your environment) or by 
 - **Docker**: root users, unpinned images, secrets in `ENV`/`ARG`, `curl | sh`, exposed SSH, and more. Mapped to the CIS Docker Benchmark.
 - **Kubernetes**: privileged pods, security contexts, capabilities, host namespaces, `hostPath`, RBAC wildcards, `cluster-admin`, probes, limits. Mapped to CIS Kubernetes section 5.
 - **Terraform (AWS)**: public S3, `0.0.0.0/0` admin ports, public or unencrypted RDS, IMDSv1, `*:*` IAM, hard-coded keys, CloudTrail and EKS settings.
+- **Terraform (GCP)**: public buckets and `allUsers` IAM grants, Owner/Editor grants, firewall rules open to the internet, Cloud SQL (open networks, SSL, backups), GKE (legacy ABAC, private nodes, authorised networks, Workload Identity, network policy), VM default service account / serial port / external IP / Shielded VM, service account keys, KMS rotation.
 - **GitHub Actions**: poisoned pipeline execution (`pull_request_target` + PR checkout), script injection from PR titles and branch names, unpinned third-party actions, `write-all` tokens, self-hosted runners on public triggers, static cloud keys instead of OIDC, unprotected deployments.
 - **GitLab CI/CD**: secrets in pipelines, privileged Docker-in-Docker, unprotected deploy jobs, remote includes, secrets echoed to logs, missing security stages.
 - **Dependencies and images** (CLI): known CVEs in lockfiles (`package-lock.json`, `requirements.txt`, `go.sum`, ...) and container images, via Trivy.
@@ -83,19 +107,22 @@ docker-compose.yml  Postgres, Redis, migrations, API, worker, frontend
 powershell -ExecutionPolicy Bypass -File infrastructure\scripts\demo.ps1          # add -Reset to start fresh
 ```
 
-This seeds the consultancy organization "Falcon DevOps Consulting (demo)" with three client projects. `payments-api` improves from 0 to 52 to 100 across three uploaded scans. `platform-infra` covers Terraform and CI. `dunes-properties-platform` is the fictional UAE marketplace, assessed three times with the CLI (0, 43, 100) and reported with white-label branding. Re-running the script on an existing demo database adds any missing demo projects. It then starts the app at http://localhost:3000. Sign in with **demo@example.com / DemoPassw0rd!**.
+This seeds the demo organization "Falcon DevOps Consulting (demo)" (Advanced package) with: a demo AWS account assessed three times (Cloud security 0 → 70 → 88, FinOps recommendations, 6 months of costs), a demo GCP project assessed twice (Cloud security), a demo EKS cluster with reliability and Kubernetes security checks and Terraform drift (CloudOps), SOC 2 control owners and manual evidence, remediation owners and due dates, and a generated executive report. All of it is labelled *Demo data* in the UI and reports. It also has three DevSecOps projects. `payments-api` improves from 0 to 52 to 100 across three uploaded scans. `platform-infra` covers Terraform and CI. `dunes-properties-platform` is the fictional UAE marketplace, assessed three times with the CLI (0, 43, 100) and reported with white-label branding. Re-running the script on an existing demo database adds any missing demo projects. It then starts the app at http://localhost:3000. Sign in with **demo@example.com / DemoPassw0rd!**. A platform administrator **admin@example.com / AdminPassw0rd!** is created too (development only; change or remove in any shared environment).
 
 ## Quick start with Docker (full stack, including all scanners)
 
 Requires Docker Desktop.
 
 ```powershell
-copy .env.example .env      # then set POSTGRES_PASSWORD and JWT_SECRET
+copy .env.example .env      # then set POSTGRES_PASSWORD, APP_DB_PASSWORD, JWT_SECRET (and DATA_ENCRYPTION_KEY)
 docker compose up -d --build
 ```
 
 - UI: http://localhost:3000
 - API docs: http://localhost:8000/docs
+
+Services: `postgres` (app connects as least-privilege `cloudguard_app`, RLS enforced), `redis`, `migrate`, `api`,
+`worker` (scanners, no internet), `jobs-worker` (AWS assessments, reports, e-mail), `scheduler`, `frontend`.
 
 Register an account, then upload the files in `samples/insecure/` and click **Analyze**.
 
@@ -156,31 +183,46 @@ The backend tests use SQLite and run scans synchronously (`QUEUE_MODE=eager`). T
 
 ## Configuration
 
-All settings are environment variables (see `backend/app/core/config.py`):
+All settings are environment variables (see `backend/app/core/config.py`, `.env.example`, `backend/.env.example`):
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DATABASE_URL` | local Postgres | any SQLAlchemy URL; SQLite works for development |
+| `DATABASE_URL` | local Postgres | any SQLAlchemy URL; SQLite works for development (RLS only on PostgreSQL) |
 | `QUEUE_MODE` | `rq` | `rq`, `inline` (development), or `eager` (tests) |
-| `JWT_SECRET` | development value | must be 32 or more random characters when `ENVIRONMENT=production` |
+| `SCHEDULER_MODE` | `external` | `inline` (thread in the API), `external` (`python -m app.workers.scheduler`), `off` |
+| `JWT_SECRET` | development value | 32+ random characters in production |
+| `DATA_ENCRYPTION_KEY` | derived (dev only) | Fernet key for secrets at rest (MFA seeds); required in production |
 | `COOKIE_SECURE` | `false` | must be `true` in production (HTTPS) |
+| `PUBLIC_APP_URL` | `http://localhost:3000` | used in e-mail links |
+| `AWS_PLATFORM_ACCOUNT_ID` | empty | the account customers trust in their role |
+| `AWS_DEFAULT_REGIONS` | `["us-east-1"]` | JSON list |
+| `GCP_PLATFORM_SERVICE_ACCOUNT` | empty | Google identity of the jobs-worker, granted Token Creator by customers (GCP hosted mode only) |
+| `GCP_IMPERSONATION_LIFETIME_SECONDS` | 900 | lifetime of impersonated read-only tokens |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | empty | without SMTP, mails are stored in the outbox (Admin → Outbox) |
+| `RATE_LIMIT_BACKEND` / `API_RATE_LIMIT_PER_MINUTE` | `memory` / 600 | use `redis` with several API instances |
+| `MAX_FAILED_LOGINS` / `LOCKOUT_MINUTES` | 8 / 15 | account lockout |
+| `DEFAULT_RETENTION_DAYS` | 365 | packages and tenants can override |
+| `LOG_FORMAT` | `text` | `json` for structured logs |
 | `ENABLED_SCANNERS` | `["builtin","checkov","trivy","semgrep"]` | JSON list |
 | `MAX_UPLOAD_BYTES` / `MAX_FILES_PER_SCAN` | 5 MB / 20 | per file / per scan |
 | `SCANNER_TIMEOUT_SECONDS` / `SCANNER_MEMORY_LIMIT_MB` | 600 / 2048 | per scanner process |
-| `ENFORCE_PLAN_LIMITS` | `true` | monthly scan quota per plan |
+| `ENFORCE_PLAN_LIMITS` | `true` | package limits |
 
-## Plans
+## Packages
 
-Free: 5 scans a month. Developer: $9. Professional: $29. Consultancy: $79. Professional and Consultancy include white-label reports. CLI uploads count as scans; local CLI runs without `--upload` are not limited. These prices are hypotheses to test with beta customers, and the limits live in `backend/app/core/plans.py`. Billing is not integrated yet. To change an organization's plan, update the `organizations.plan` column.
+| Package | Modules | Defaults |
+|---|---|---|
+| Trial | Cloud security, DevSecOps | 1 user, 1 AWS account, 5 assessments/month, 30-day retention |
+| Essential ($299/month) | Cloud security, DevSecOps | 5 users, 2 accounts, weekly assessments |
+| Professional ($799/month) | + SOC 2 readiness, FinOps | 15 users, 5 accounts, executive reports, white label |
+| Advanced ($1,499/month) | + CloudOps | 50 users, 15 accounts, 10 clusters, daily assessments |
+
+Prices and limits are starting hypotheses. They are **configurable at runtime** in Admin → Packages (stored in the
+`packages` table; code defaults in `backend/app/core/plans.py`). Billing is not integrated: the platform admin assigns packages.
 
 ## Security
 
-Read [docs/security-model.md](docs/security-model.md) before exposing the service publicly. It lists the controls that are implemented and the work still required before untrusted users can upload files: per-scan ephemeral sandboxes, audit events, retention, MFA and row-level security.
-
-## Roadmap (phase 2)
-
-- merge-request comments and scheduled scans
-- an AI remediation assistant that explains findings and proposes patches
-- Helm charts, and Azure and GCP Terraform rules
-- compliance mapping reports (CIS, ISO 27001 and SOC 2 evidence, not certification)
-- billing, team invitations and a role-management UI
+Read [docs/security-model.md](docs/security-model.md) before exposing the service publicly. It lists the implemented
+controls (MFA, lockout, RLS, External ID roles, untrusted-input handling, audit log, retention) and the checklist that
+must be completed before public exposure (TLS, secret manager, ephemeral scanner sandboxes, malware scanning of evidence,
+WAF, e-mail verification, penetration test).

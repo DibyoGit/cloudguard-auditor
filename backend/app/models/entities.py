@@ -2,16 +2,20 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     true,
 )
@@ -41,6 +45,11 @@ class Organization(Base):
     brand_name: Mapped[str | None] = mapped_column(String(200))
     brand_color: Mapped[str | None] = mapped_column(String(7))
     brand_logo_key: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE", server_default="ACTIVE")
+    contact_email: Mapped[str | None] = mapped_column(String(320))
+    require_mfa: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    retention_days: Mapped[int | None] = mapped_column(Integer)  # overrides the package default
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -52,6 +61,17 @@ class User(Base):
     full_name: Mapped[str | None] = mapped_column(String(200))
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True, server_default=true())
+    is_platform_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    mfa_secret_enc: Mapped[str | None] = mapped_column(Text)  # Fernet-encrypted TOTP secret
+    mfa_pending_secret_enc: Mapped[str | None] = mapped_column(Text)  # during enrolment
+    mfa_recovery_hashes: Mapped[list | None] = mapped_column(JSON)
+    mfa_last_step: Mapped[int | None] = mapped_column(BigInteger)  # blocks TOTP replay
+    # Incremented on password change, MFA change and "sign out everywhere": old tokens stop working.
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    failed_logins: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
 
     memberships: Mapped[list["Membership"]] = relationship(back_populates="user")
@@ -106,7 +126,10 @@ class Scan(Base):
 
     id: Mapped[uuid.UUID] = _pk()
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False)
-    project_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    # DevSecOps scans belong to a project; cloud/K8s/FinOps assessments to a customer account.
+    project_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_accounts.id"), index=True)
+    module: Mapped[str] = mapped_column(String(20), nullable=False, default="devsecops", server_default="devsecops")
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     scan_type: Mapped[str] = mapped_column(String(40), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default=ScanStatus.PENDING)
@@ -126,9 +149,11 @@ class Scan(Base):
     branch: Mapped[str | None] = mapped_column(String(200))
     commit_sha: Mapped[str | None] = mapped_column(String(64))
     ci_url: Mapped[str | None] = mapped_column(Text)
+    # Collection coverage: services assessed, services skipped (e.g. AccessDenied), regions.
+    coverage: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = _created_at()
 
-    project: Mapped[Project] = relationship(
+    project: Mapped[Project | None] = relationship(
         primaryjoin="and_(Scan.project_id == Project.id, Scan.organization_id == Project.organization_id)",
         foreign_keys="[Scan.project_id, Scan.organization_id]",
         viewonly=True,
@@ -179,7 +204,14 @@ class Finding(Base):
     )
 
     id: Mapped[uuid.UUID] = _pk()
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("organizations.id"), index=True)
     scan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scans.id"), nullable=False)
+    module: Mapped[str] = mapped_column(String(20), nullable=False, default="devsecops", server_default="devsecops")
+    account_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_accounts.id"))
+    resource_type: Mapped[str | None] = mapped_column(String(100))
+    region: Mapped[str | None] = mapped_column(String(40))
+    risk_score: Mapped[int | None] = mapped_column(Integer)
+    estimated_monthly_savings: Mapped[float | None] = mapped_column(Numeric(14, 2))
     scanner_run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("scanner_runs.id"))
     rule_id: Mapped[str] = mapped_column(String(150), nullable=False)
     scanner: Mapped[str] = mapped_column(String(50), nullable=False)
