@@ -41,7 +41,9 @@ jobs:
         run: alembic upgrade head && alembic check && alembic downgrade 0003 && alembic upgrade head
         env:
           DATABASE_URL: ${{ env.TEST_POSTGRES_URL }}
-      - run: pip-audit -r requirements.txt
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow ImageMath INT32_MIN / -1 crash; no fixed release yet.
+      # Not reachable: CloudGuard never uses ImageMath and only decodes PNG/JPEG logos. Remove once Pillow ships a fix.
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   frontend:
     runs-on: ubuntu-latest
