@@ -15,7 +15,7 @@ Across modules: unified posture score, remediation tracking (owner, due date, ve
 assessments, monthly executive PDF report, e-mail notifications, white-label reports, RBAC, MFA, audit log, configurable
 packages (Essential / Professional / Advanced) and a platform admin console.
 
-Documentation: [architecture](docs/architecture.md) · [API](docs/api-design.md) · [AWS cross-account setup](docs/aws-cross-account-setup.md) · [GCP setup](docs/gcp-setup.md) · [private staging on Render](docs/deploy-render.md) ·
+Documentation: [architecture](docs/architecture.md) · [API](docs/api-design.md) · [AWS cross-account setup](docs/aws-cross-account-setup.md) · [GCP setup](docs/gcp-setup.md) · [free hosting on Oracle Cloud](docs/deploy-oracle.md) · [private staging on Render](docs/deploy-render.md) ·
 [customer onboarding](docs/customer-onboarding.md) · [CLI and collectors](docs/cli.md) · [security model & hardening checklist](docs/security-model.md) ·
 [feature matrix & known limitations](docs/feature-matrix.md) · [test results](docs/test-results.md) · [sample executive report](docs/sample-executive-report.pdf)
 
