@@ -1,0 +1,210 @@
+# Render Blueprint: private staging environment for CloudGuard.
+# Setup, Cloudflare Access and limitations: docs/deploy-render.md
+#
+# Only the frontend is reachable from the internet, and only through Cloudflare (origin secret +
+# allowed host checked by frontend/middleware.ts). The API is a private service; Postgres and
+# Redis accept no external connections. Every push to the tracked branch redeploys.
+#
+# Values marked `sync: false` are entered in the Render dashboard when the Blueprint is created.
+
+envVarGroups:
+  - name: cloudguard-shared
+    envVars:
+      - key: ENVIRONMENT
+        value: production            # enforces secure cookies, secrets, admin MFA
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true          # any 32+ character secret; a Fernet key is derived from it
+      - key: APP_DB_USER
+        value: cloudguard_app        # least-privilege login, created by app.cli.db_setup
+      - key: APP_DB_PASSWORD
+        generateValue: true
+      - key: QUEUE_MODE
+        value: rq
+      - key: SCHEDULER_MODE
+        value: external
+      - key: RATE_LIMIT_BACKEND
+        value: redis
+      - key: REGISTRATION_MODE
+        value: invite                # no self sign-up on staging
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip      # trusted only because the frontend requires the Cloudflare origin secret
+      - key: LOG_FORMAT
+        value: json
+      - key: PUBLIC_APP_URL
+        sync: false                  # e.g. https://staging.example.com
+      # Shared file storage (uploads, evidence, reports, logos): Render disks cannot be shared
+      # between services, so an S3-compatible bucket is used (Cloudflare R2 or AWS S3).
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false                  # R2: https://<account-id>.r2.cloudflarestorage.com ; AWS S3: leave empty
+      - key: S3_REGION
+        value: auto                  # R2: auto ; AWS S3: the bucket's region
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      # Optional e-mail (invitations, password reset). Without SMTP, mails land in Admin -> Outbox.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+
+services:
+  # --- public entry point (behind Cloudflare) -------------------------------------------------
+  - type: web
+    name: cloudguard-frontend
+    runtime: docker
+    region: singapore
+    plan: starter
+    branch: main
+    autoDeploy: true
+    dockerContext: ./frontend
+    dockerfilePath: ./frontend/Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: BACKEND_HOSTPORT        # build arg: compiled into the /api rewrite
+        fromService:
+          type: pserv
+          name: cloudguard-api
+          property: hostport
+      - key: ORIGIN_SECRET
+        sync: false                  # long random value; the same value goes into the Cloudflare Transform Rule
+      - key: ALLOWED_HOSTS
+        sync: false                  # e.g. staging.example.com
+
+  # --- API (private network only) ----------------------------------------------------------------
+  - type: pserv
+    name: cloudguard-api
+    runtime: docker
+    region: singapore
+    plan: starter
+    branch: main
+    autoDeploy: true
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    dockerCommand: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    # migrations and bootstrap run once per deploy, before the new version receives traffic
+    preDeployCommand: python -m app.cli.db_setup && alembic upgrade head && python -m app.cli.bootstrap
+    envVars:
+      - fromGroup: cloudguard-shared
+      - key: DATABASE_URL            # owner connection: used for db_setup and migrations only
+        fromDatabase:
+          name: cloudguard-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cloudguard-redis
+          property: connectionString
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false                  # 12+ chars, upper, lower, digit; MFA enrolment is required at first sign-in
+      - key: SEED_DEMO
+        value: "true"                # labelled, fictional demo organization; set to "false" to skip
+      - key: DEMO_USER_EMAIL
+        sync: false
+      - key: DEMO_USER_PASSWORD
+        sync: false
+
+  # --- background workers ------------------------------------------------------------------------
+  # Runs Trivy/Checkov/Semgrep on uploaded files. Unlike Docker Compose, Render cannot remove its
+  # internet access; see docs/deploy-render.md.
+  - type: worker
+    name: cloudguard-scanner
+    runtime: docker
+    region: singapore
+    plan: standard                   # scanners need ~2 GB memory
+    branch: main
+    autoDeploy: true
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    dockerCommand: sh -c 'exec rq worker scans --with-scheduler --url "$REDIS_URL"'
+    envVars:
+      - fromGroup: cloudguard-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cloudguard-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cloudguard-redis
+          property: connectionString
+      - key: SCANNER_TIMEOUT_SECONDS
+        value: "300"
+      - key: SCANNER_MEMORY_LIMIT_MB
+        value: "1536"
+
+  # Cloud assessments, executive reports, e-mail, retention.
+  - type: worker
+    name: cloudguard-jobs
+    runtime: docker
+    region: singapore
+    plan: starter
+    branch: main
+    autoDeploy: true
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    dockerCommand: sh -c 'exec rq worker jobs --url "$REDIS_URL"'
+    envVars:
+      - fromGroup: cloudguard-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cloudguard-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cloudguard-redis
+          property: connectionString
+
+  # Weekly / monthly schedules and the daily retention purge.
+  - type: worker
+    name: cloudguard-scheduler
+    runtime: docker
+    region: singapore
+    plan: starter
+    branch: main
+    autoDeploy: true
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    dockerCommand: python -m app.workers.scheduler
+    envVars:
+      - fromGroup: cloudguard-shared
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cloudguard-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: cloudguard-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: cloudguard-redis
+    region: singapore
+    plan: starter
+    maxmemoryPolicy: noeviction      # job queue: never evict
+    ipAllowList: []                  # private network only
+
+databases:
+  - name: cloudguard-db
+    region: singapore
+    plan: basic-256mb
+    databaseName: cloudguard
+    user: cloudguard
+    postgresMajorVersion: "16"
+    ipAllowList: []                  # private network only

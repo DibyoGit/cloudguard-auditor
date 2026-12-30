@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import logging
-import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -113,4 +112,4 @@ def purge_tenant(db: Session, org_id: uuid.UUID) -> None:
     if org is not None:
         db.delete(org)
     db.commit()
-    shutil.rmtree(get_storage().root / str(org_id), ignore_errors=True)
+    get_storage().delete_organization(org_id)

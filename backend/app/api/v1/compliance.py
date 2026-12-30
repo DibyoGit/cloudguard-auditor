@@ -262,7 +262,7 @@ def delete_evidence(evidence_id: uuid.UUID, request: Request, auth: AuthContext 
     if row.source != EvidenceSource.MANUAL or not auth.is_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only admins can delete manual evidence; automated evidence follows retention")
     if row.storage_key:
-        get_storage().path(row.storage_key).unlink(missing_ok=True)
+        get_storage().delete(row.storage_key)
     audit.record(db, "evidence.deleted", org_id=auth.org_id, user=auth.user, request=request, target_type="evidence", target_id=row.id,
                  details={"evidence_key": row.evidence_key, "version": row.version})
     db.delete(row)

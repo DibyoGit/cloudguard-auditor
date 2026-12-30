@@ -199,7 +199,8 @@ def seed(email: str, password: str) -> None:
         if existing:
             membership = repo.get_membership(db, existing.id)
             if membership:
-                seed_uae_demo(db, membership.organization, existing)
+                if SAMPLES.is_dir():
+                    seed_uae_demo(db, membership.organization, existing)
                 seed_platform_demo(db, membership.organization, existing)
             print(f"Demo user {email} already exists - added any missing demo projects.")
             return
@@ -213,7 +214,9 @@ def seed(email: str, password: str) -> None:
         db.add_all([payments, platform])
         db.commit()
 
-        history = [
+        # The DevSecOps demo scans need the repository's samples/ folder, which container images do not
+        # include; there only the cloud, FinOps, CloudOps and SOC 2 demo data is seeded.
+        history = [] if not SAMPLES.is_dir() else [
             # (project, days ago, files) - payments-api improves over three scans
             (payments, 21, _files("insecure/Dockerfile", "insecure/k8s/deployment.yaml", "insecure/.gitlab-ci.yml")),
             (payments, 10, _files("improved/Dockerfile", "improved/deployment.yaml", "insecure/.gitlab-ci.yml")),
@@ -229,7 +232,8 @@ def seed(email: str, password: str) -> None:
             _backdate(s, days_ago)
             db.commit()
             print(f"  {project.name:15} {s.status:10} score={s.security_score} findings={s.total_findings}")
-        seed_uae_demo(db, org, user)
+        if SAMPLES.is_dir():
+            seed_uae_demo(db, org, user)
         seed_platform_demo(db, org, user)
     print(f"\nDemo ready. Sign in as {email}")
 
