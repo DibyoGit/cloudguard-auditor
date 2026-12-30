@@ -215,4 +215,11 @@ def get_api_key(request: Request, db: Session = Depends(get_db)) -> ApiKey:
 
 
 def client_ip(request: Request) -> str:
+    # CLIENT_IP_HEADER (e.g. cf-connecting-ip) is only trustworthy when every request must pass through
+    # that proxy; the staging frontend enforces this with an origin secret only the proxy adds.
+    header = get_settings().client_ip_header
+    if header:
+        value = (request.headers.get(header) or "").strip()
+        if value and len(value) <= 64:
+            return value
     return request.client.host if request.client else "unknown"

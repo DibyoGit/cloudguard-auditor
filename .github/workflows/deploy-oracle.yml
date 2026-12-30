@@ -1,0 +1,62 @@
+name: Deploy (Oracle VM)
+
+# Redeploys the single-VM stack after CI has passed on main. Disabled until the repository
+# variable ORACLE_DEPLOY is "true" (Settings -> Secrets and variables -> Actions -> Variables).
+# Setup: docs/deploy-oracle.md
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      vars.ORACLE_DEPLOY == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: SSH key and pinned host key
+        env:
+          SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Pull and rebuild on the VM
+        env:
+          HOST: ${{ secrets.ORACLE_HOST }}
+          DEPLOY_USER: ${{ secrets.ORACLE_USER }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes "$DEPLOY_USER@$HOST" \
+            "set -e; cd /opt/cloudguard && git fetch --quiet origin main && git checkout --quiet --detach $SHA \
+             && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --remove-orphans \
+             && docker image prune -f >/dev/null && docker compose -f docker-compose.yml -f docker-compose.prod.yml ps"
+
+      - name: Health check
+        env:
+          URL: ${{ vars.CLOUDGUARD_URL }}
+        run: |
+          [ -z "$URL" ] && { echo "CLOUDGUARD_URL variable not set; skipping"; exit 0; }
+          for i in $(seq 1 30); do
+            curl -fsS "$URL/healthz" && exit 0
+            sleep 10
+          done
+          echo "health check failed" >&2; exit 1
+
+      - name: Remove key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

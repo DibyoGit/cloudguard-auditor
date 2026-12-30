@@ -15,7 +15,7 @@ Across modules: unified posture score, remediation tracking (owner, due date, ve
 assessments, monthly executive PDF report, e-mail notifications, white-label reports, RBAC, MFA, audit log, configurable
 packages (Essential / Professional / Advanced) and a platform admin console.
 
-Documentation: [architecture](docs/architecture.md) · [API](docs/api-design.md) · [AWS cross-account setup](docs/aws-cross-account-setup.md) · [GCP setup](docs/gcp-setup.md) ·
+Documentation: [architecture](docs/architecture.md) · [API](docs/api-design.md) · [AWS cross-account setup](docs/aws-cross-account-setup.md) · [GCP setup](docs/gcp-setup.md) · [free hosting on Oracle Cloud](docs/deploy-oracle.md) · [private staging on Render](docs/deploy-render.md) ·
 [customer onboarding](docs/customer-onboarding.md) · [CLI and collectors](docs/cli.md) · [security model & hardening checklist](docs/security-model.md) ·
 [feature matrix & known limitations](docs/feature-matrix.md) · [test results](docs/test-results.md) · [sample executive report](docs/sample-executive-report.pdf)
 
@@ -198,6 +198,11 @@ All settings are environment variables (see `backend/app/core/config.py`, `.env.
 | `AWS_DEFAULT_REGIONS` | `["us-east-1"]` | JSON list |
 | `GCP_PLATFORM_SERVICE_ACCOUNT` | empty | Google identity of the jobs-worker, granted Token Creator by customers (GCP hosted mode only) |
 | `GCP_IMPERSONATION_LIFETIME_SECONDS` | 900 | lifetime of impersonated read-only tokens |
+| `APP_DB_USER` / `APP_DB_PASSWORD` | empty | least-privilege DB login created by `python -m app.cli.db_setup`; `DATABASE_URL` is then the owner connection (migrations only) |
+| `STORAGE_BACKEND` | `local` | `s3` for an S3-compatible bucket (`S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_REGION`, `S3_PREFIX`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_SERVER_SIDE_ENCRYPTION`) |
+| `REGISTRATION_MODE` | `open` | `invite`: no self sign-up; tenants are created by a platform admin |
+| `CLIENT_IP_HEADER` | empty | real client IP header of a trusted edge proxy (e.g. `cf-connecting-ip`); only set when all traffic must pass that proxy |
+| `ORIGIN_SECRET` / `ALLOWED_HOSTS` (frontend) | empty | private staging gate: required request header added by the edge proxy, and allowed host names |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | empty | without SMTP, mails are stored in the outbox (Admin → Outbox) |
 | `RATE_LIMIT_BACKEND` / `API_RATE_LIMIT_PER_MINUTE` | `memory` / 600 | use `redis` with several API instances |
 | `MAX_FAILED_LOGINS` / `LOCKOUT_MINUTES` | 8 / 15 | account lockout |

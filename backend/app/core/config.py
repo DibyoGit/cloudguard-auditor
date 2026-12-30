@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
 
     database_url: str = "postgresql+psycopg://cloudguard:cloudguard@localhost:5432/cloudguard"
+    # Optional least-privilege login (no BYPASSRLS) for the API and workers. When both are set,
+    # DATABASE_URL is treated as the owner connection (migrations, `app.cli.db_setup`) and the
+    # application connects to the same host and database as this user instead.
+    app_db_user: str = ""
+    app_db_password: str = ""
+    database_owner_url: str = ""  # derived: the connection used for migrations
     redis_url: str = "redis://localhost:6379/0"
 
     # rq: enqueue to Redis, processed by the RQ worker (docker / Linux / macOS)
@@ -31,7 +37,18 @@ class Settings(BaseSettings):
     session_cookie_name: str = "cg_session"
     cookie_secure: bool = False
 
+    # local: files under STORAGE_DIR (one host or a shared volume)
+    # s3: an S3-compatible bucket (AWS S3, Cloudflare R2, MinIO), for platforms whose services cannot share a disk
+    storage_backend: Literal["local", "s3"] = "local"
     storage_dir: Path = Path("./data/storage")
+    s3_bucket: str = ""
+    s3_endpoint_url: str | None = None  # e.g. https://<account>.r2.cloudflarestorage.com; empty for AWS S3
+    s3_region: str = "auto"
+    s3_prefix: str = ""
+    # Dedicated keys so they never mix with the platform's AWS identity used for customer AssumeRole.
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    s3_server_side_encryption: str | None = None  # AWS S3: "AES256" or "aws:kms"; R2 encrypts at rest by default
     max_upload_bytes: int = 5 * 1024 * 1024
     max_files_per_scan: int = 20
 
@@ -51,6 +68,12 @@ class Settings(BaseSettings):
     trivy_cache_dir: Path | None = None
 
     cors_origins: list[str] = ["http://localhost:3000"]
+    # open: anyone can create an organization at /register. invite: organizations are created by a
+    # platform admin (Admin -> Tenants) and people join through invitations only.
+    registration_mode: Literal["open", "invite"] = "open"
+    # Header carrying the real client IP set by a trusted edge proxy (e.g. cf-connecting-ip behind
+    # Cloudflare). Empty: the TCP peer address is used.
+    client_ip_header: str = ""
     public_app_url: str = "http://localhost:3000"  # used in e-mails (password reset, invitations)
 
     # --- secrets at rest -----------------------------------------------------------
@@ -105,14 +128,31 @@ class Settings(BaseSettings):
     max_snapshot_bytes: int = 15 * 1024 * 1024
 
     @model_validator(mode="after")
+    def _derive_database_urls(self) -> "Settings":
+        # Managed Postgres providers hand out postgres:// / postgresql:// URLs; use the psycopg 3 driver.
+        for prefix in ("postgres://", "postgresql://"):
+            if self.database_url.startswith(prefix):
+                self.database_url = "postgresql+psycopg://" + self.database_url[len(prefix):]
+        if not self.database_owner_url:
+            self.database_owner_url = self.database_url
+            if self.app_db_user and self.app_db_password and self.database_url.startswith("postgresql"):
+                from sqlalchemy.engine import make_url
+
+                url = make_url(self.database_url).set(username=self.app_db_user, password=self.app_db_password)
+                self.database_url = url.render_as_string(hide_password=False)
+        return self
+
+    @model_validator(mode="after")
     def _check_production(self) -> "Settings":
+        if self.storage_backend == "s3" and not self.s3_bucket:
+            raise ValueError("S3_BUCKET must be set when STORAGE_BACKEND=s3")
         if self.environment == "production":
             if self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < 32:
                 raise ValueError("JWT_SECRET must be set to a random value of at least 32 characters in production")
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true in production")
-            if not self.data_encryption_key:
-                raise ValueError("DATA_ENCRYPTION_KEY must be set in production")
+            if not self.data_encryption_key or len(self.data_encryption_key) < 32:
+                raise ValueError("DATA_ENCRYPTION_KEY must be set in production (a Fernet key or 32+ random characters)")
             self.require_admin_mfa = True
         return self
 

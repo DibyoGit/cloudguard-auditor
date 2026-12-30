@@ -76,6 +76,8 @@ class LoginResponse(TokenResponse):
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(body: RegisterRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    if get_settings().registration_mode == "invite":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign-up is by invitation only. Ask your CloudGuard administrator for an invitation.")
     login_limiter.check(f"register:{client_ip(request)}", get_settings().login_rate_limit_per_minute)
     if repo.get_user_by_email(db, body.email):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")

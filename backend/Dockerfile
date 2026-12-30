@@ -46,3 +46,12 @@ USER app
 HEALTHCHECK NONE
 ENTRYPOINT ["cloudguard"]
 CMD ["scan", ".", "--fail-on", "high"]
+
+# Default build (no --target): one image with the API, the scanners and the job workers, for
+# platforms that build each service from the same Dockerfile without a target (e.g. Render).
+# Each service chooses its role with its start command. Docker Compose and CI keep using the
+# smaller per-role targets above.
+FROM worker AS server
+EXPOSE 8000
+HEALTHCHECK NONE
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -118,8 +118,7 @@ def get_logo(auth: AuthContext = Depends(get_auth)):
 def delete_logo(auth: AuthContext = Depends(require_writer), db: Session = Depends(get_db)):
     org = auth.organization
     if org.brand_logo_key:
-        path = get_storage().path(org.brand_logo_key)
-        path.unlink(missing_ok=True)
+        get_storage().delete(org.brand_logo_key)
         org.brand_logo_key = None
         db.commit()
     return _branding(org)

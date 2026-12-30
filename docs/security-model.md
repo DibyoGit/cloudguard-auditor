@@ -75,11 +75,11 @@ Do **not** expose the application to the internet until every item is done:
 - [ ] `RATE_LIMIT_BACKEND=redis` with more than one API instance; Redis with AUTH/TLS.
 - [ ] Platform AWS identity for the jobs-worker via IRSA/instance profile, restricted to `sts:AssumeRole` on `role/CloudGuardReadOnly`.
 - [ ] Platform Google identity for the jobs-worker via GKE Workload Identity / workload identity federation (no key file); set `GCP_PLATFORM_SERVICE_ACCOUNT`. Give that identity no roles of its own in any project.
-- [ ] Encrypted object storage (S3 + SSE-KMS) instead of the local volume; backups of PostgreSQL with tested restore.
+- [ ] Encrypted object storage (S3 + SSE-KMS) instead of the local volume (supported: `STORAGE_BACKEND=s3`, `S3_SERVER_SIDE_ENCRYPTION`); backups of PostgreSQL with tested restore.
 - [ ] Run scanner jobs in **ephemeral sandboxes** (gVisor/Firecracker or one container per job) rather than a long-lived worker.
 - [ ] Malware scanning of evidence uploads (ClamAV or a cloud service) before download is allowed.
 - [ ] WAF / bot protection in front of `/auth/*` and `/ingest/*`.
-- [ ] E-mail verification for self-registration (currently registration grants access immediately) or invitation-only sign-up.
+- [ ] E-mail verification for self-registration (currently registration grants access immediately) or invitation-only sign-up (supported: `REGISTRATION_MODE=invite`; on by default in `render.yaml`).
 - [ ] SSO (SAML/OIDC) for enterprise tenants if sold.
 - [ ] Centralised log shipping and alerting on: repeated lockouts, admin actions, RLS errors, failed assume-role spikes.
 - [ ] Independent penetration test; threat model review of the collector and ingest paths.
