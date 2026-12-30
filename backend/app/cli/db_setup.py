@@ -64,7 +64,7 @@ def main() -> int:
         # format() quotes the password as a literal on the server side
         sql = conn.execute(text(
             f"SELECT format('{verb} ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS', "
-            ":r, :p)"), {"r": role, "p": password}).scalar_one()
+            "CAST(:r AS text), CAST(:p AS text))"), {"r": role, "p": password}).scalar_one()
         try:
             conn.execute(text(sql))
         except Exception as exc:  # noqa: BLE001 - e.g. the owner lacks CREATEROLE on this provider
